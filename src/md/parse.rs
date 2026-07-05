@@ -1,0 +1,529 @@
+//! Stage 1 of the render pipeline: fold pulldown-cmark's offset events into
+//! a flat block model where every piece of display text knows its source
+//! byte range. This mapping is what makes the formatted view editable.
+
+use std::ops::Range;
+
+use pulldown_cmark::{
+    Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd,
+};
+
+pub mod flags {
+    pub const BOLD: u8 = 1;
+    pub const ITALIC: u8 = 1 << 1;
+    pub const STRIKE: u8 = 1 << 2;
+    pub const CODE: u8 = 1 << 3;
+    pub const LINK: u8 = 1 << 4;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpanText {
+    /// Display text is exactly `src[range]` — the common case, and the
+    /// only kind the cursor can enter grapheme-by-grapheme.
+    Verbatim,
+    /// Generated text (checkbox glyphs, image placeholders, soft-break
+    /// spaces); `range` is only an anchor into the source.
+    Synthetic(String),
+    /// A hard line break inside a block.
+    LineBreak,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub text: SpanText,
+    pub flags: u8,
+    pub range: Range<usize>,
+}
+
+impl Span {
+    pub fn display<'a>(&'a self, src: &'a str) -> &'a str {
+        match &self.text {
+            SpanText::Verbatim => &src[self.range.clone()],
+            SpanText::Synthetic(s) => s,
+            SpanText::LineBreak => "",
+        }
+    }
+}
+
+/// List-item context carried by blocks inside a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListCtx {
+    pub depth: usize,
+    /// The literal source marker ("- ", "3. "); Some only on the item's first block.
+    pub marker: Option<String>,
+    pub task: Option<bool>,
+}
+
+pub type CellSpans = Vec<Span>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum BlockKind {
+    Paragraph,
+    Heading(u8),
+    CodeBlock,
+    Table { alignments: Vec<Alignment>, head: Vec<CellSpans>, rows: Vec<Vec<CellSpans>> },
+    Rule,
+    Html,
+    Metadata,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Block {
+    pub kind: BlockKind,
+    pub quote_depth: usize,
+    pub list: Option<ListCtx>,
+    pub range: Range<usize>,
+    pub spans: Vec<Span>,
+}
+
+pub fn options() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+}
+
+/// The literal list marker ("- ", "12. ") at a source offset.
+fn item_marker(src: &str, start: usize) -> String {
+    let s = &src[start..];
+    let end = s
+        .char_indices()
+        .find(|(i, c)| c.is_whitespace() || *i > 8)
+        .map(|(i, _)| i)
+        .unwrap_or(s.len().min(2));
+    format!("{} ", &s[..end])
+}
+
+struct ItemCtx {
+    marker: String,
+    task: Option<bool>,
+    /// True until the item's first block claims the marker.
+    fresh: bool,
+}
+
+#[derive(Default)]
+struct TableBuilder {
+    alignments: Vec<Alignment>,
+    head: Vec<CellSpans>,
+    rows: Vec<Vec<CellSpans>>,
+    cur_row: Vec<CellSpans>,
+    cur_cell: Option<CellSpans>,
+}
+
+struct Builder<'a> {
+    src: &'a str,
+    blocks: Vec<Block>,
+    cur: Option<Block>,
+    quote_depth: usize,
+    list_depth: usize,
+    items: Vec<ItemCtx>,
+    bold: u32,
+    italic: u32,
+    strike: u32,
+    link: u32,
+    image: u32,
+    image_alt: String,
+    image_start: usize,
+    table: Option<TableBuilder>,
+}
+
+impl<'a> Builder<'a> {
+    fn new(src: &'a str) -> Self {
+        Builder {
+            src,
+            blocks: Vec::new(),
+            cur: None,
+            quote_depth: 0,
+            list_depth: 0,
+            items: Vec::new(),
+            bold: 0,
+            italic: 0,
+            strike: 0,
+            link: 0,
+            image: 0,
+            image_alt: String::new(),
+            image_start: 0,
+            table: None,
+        }
+    }
+
+    fn flags(&self) -> u8 {
+        let mut f = 0;
+        if self.bold > 0 {
+            f |= flags::BOLD;
+        }
+        if self.italic > 0 {
+            f |= flags::ITALIC;
+        }
+        if self.strike > 0 {
+            f |= flags::STRIKE;
+        }
+        if self.link > 0 {
+            f |= flags::LINK;
+        }
+        f
+    }
+
+    fn list_ctx(&mut self) -> Option<ListCtx> {
+        let depth = self.items.len().checked_sub(1)?;
+        let item = self.items.last_mut()?;
+        let marker = item.fresh.then(|| item.marker.clone());
+        item.fresh = false;
+        Some(ListCtx { depth, marker, task: item.task })
+    }
+
+    fn start_block(&mut self, kind: BlockKind, start: usize) {
+        self.finish(start);
+        let list = self.list_ctx();
+        self.cur = Some(Block {
+            kind,
+            quote_depth: self.quote_depth,
+            list,
+            range: start..start,
+            spans: Vec::new(),
+        });
+    }
+
+    /// Tight list items emit inline content without a Paragraph wrapper.
+    fn ensure_block(&mut self, start: usize) {
+        if self.cur.is_none() {
+            self.start_block(BlockKind::Paragraph, start);
+        }
+    }
+
+    fn finish(&mut self, end: usize) {
+        if let Some(mut b) = self.cur.take() {
+            b.range.end = b.range.end.max(end.min(self.src.len()));
+            self.blocks.push(b);
+        }
+    }
+
+    fn sink(&mut self, span: Span) {
+        if self.image > 0 {
+            if let SpanText::Verbatim = span.text {
+                self.image_alt.push_str(&self.src[span.range]);
+            } else if let SpanText::Synthetic(s) = &span.text {
+                self.image_alt.push_str(s);
+            }
+            return;
+        }
+        if let Some(t) = &mut self.table
+            && let Some(cell) = &mut t.cur_cell
+        {
+            cell.push(span);
+            return;
+        }
+        self.ensure_block(span.range.start);
+        let cur = self.cur.as_mut().unwrap();
+        cur.range.end = cur.range.end.max(span.range.end);
+        cur.spans.push(span);
+    }
+
+    fn build(mut self) -> Vec<Block> {
+        let parser = Parser::new_ext(self.src, options());
+        for (event, range) in parser.into_offset_iter() {
+            self.event(event, range);
+        }
+        self.finish(self.src.len());
+        self.blocks
+    }
+
+    fn event(&mut self, event: Event, range: Range<usize>) {
+        match event {
+            Event::Start(tag) => self.start_tag(tag, range),
+            Event::End(tag) => self.end_tag(tag, range),
+            Event::Text(_) => {
+                self.sink(Span { text: SpanText::Verbatim, flags: self.flags(), range });
+            }
+            Event::Code(s) => {
+                // range includes the backticks; recover the inner verbatim range
+                let inner = self.src[range.clone()].find(s.as_ref()).map(|i| {
+                    let start = range.start + i;
+                    start..start + s.len()
+                });
+                let span = match inner {
+                    Some(r) => Span { text: SpanText::Verbatim, flags: self.flags() | flags::CODE, range: r },
+                    None => Span {
+                        text: SpanText::Synthetic(s.to_string()),
+                        flags: self.flags() | flags::CODE,
+                        range,
+                    },
+                };
+                self.sink(span);
+            }
+            Event::Html(_) => {
+                self.sink(Span { text: SpanText::Verbatim, flags: self.flags(), range });
+            }
+            Event::InlineHtml(_) => {
+                self.sink(Span { text: SpanText::Verbatim, flags: self.flags() | flags::CODE, range });
+            }
+            Event::SoftBreak => {
+                self.sink(Span { text: SpanText::Synthetic(" ".into()), flags: self.flags(), range });
+            }
+            Event::HardBreak => {
+                self.sink(Span { text: SpanText::LineBreak, flags: 0, range });
+            }
+            Event::Rule => {
+                self.finish(range.start);
+                let list = self.list_ctx();
+                self.blocks.push(Block {
+                    kind: BlockKind::Rule,
+                    quote_depth: self.quote_depth,
+                    list,
+                    range,
+                    spans: Vec::new(),
+                });
+            }
+            Event::TaskListMarker(checked) => {
+                // in tight lists this precedes the item's first block
+                if let Some(b) = &mut self.cur
+                    && let Some(l) = &mut b.list
+                {
+                    l.task = Some(checked);
+                } else if let Some(item) = self.items.last_mut() {
+                    item.task = Some(checked);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start_tag(&mut self, tag: Tag, range: Range<usize>) {
+        match tag {
+            Tag::Paragraph => self.start_block(BlockKind::Paragraph, range.start),
+            Tag::Heading { level, .. } => {
+                self.start_block(BlockKind::Heading(level as u8), range.start)
+            }
+            Tag::BlockQuote(_) => {
+                self.finish(range.start);
+                self.quote_depth += 1;
+            }
+            Tag::CodeBlock(kind) => {
+                self.start_block(BlockKind::CodeBlock, range.start);
+                let _ = matches!(kind, CodeBlockKind::Fenced(_));
+            }
+            Tag::List(_) => {
+                self.finish(range.start);
+                self.list_depth += 1;
+            }
+            Tag::Item => {
+                self.finish(range.start);
+                self.items.push(ItemCtx {
+                    marker: item_marker(self.src, range.start),
+                    task: None,
+                    fresh: true,
+                });
+            }
+            Tag::Table(alignments) => {
+                self.finish(range.start);
+                self.table = Some(TableBuilder { alignments, ..Default::default() });
+            }
+            Tag::TableHead | Tag::TableRow => {
+                if let Some(t) = &mut self.table {
+                    t.cur_row = Vec::new();
+                }
+            }
+            Tag::TableCell => {
+                if let Some(t) = &mut self.table {
+                    t.cur_cell = Some(Vec::new());
+                }
+            }
+            Tag::Emphasis => self.italic += 1,
+            Tag::Strong => self.bold += 1,
+            Tag::Strikethrough => self.strike += 1,
+            Tag::Link { .. } => self.link += 1,
+            Tag::Image { .. } => {
+                if self.image == 0 {
+                    self.image_alt.clear();
+                    self.image_start = range.start;
+                }
+                self.image += 1;
+            }
+            Tag::HtmlBlock => self.start_block(BlockKind::Html, range.start),
+            Tag::MetadataBlock(_) => self.start_block(BlockKind::Metadata, range.start),
+            _ => {}
+        }
+    }
+
+    fn end_tag(&mut self, tag: TagEnd, range: Range<usize>) {
+        match tag {
+            TagEnd::Paragraph
+            | TagEnd::Heading(_)
+            | TagEnd::CodeBlock
+            | TagEnd::HtmlBlock
+            | TagEnd::MetadataBlock(_) => self.finish(range.end),
+            TagEnd::BlockQuote(_) => {
+                self.finish(range.end);
+                self.quote_depth = self.quote_depth.saturating_sub(1);
+            }
+            TagEnd::List(_) => {
+                self.finish(range.end);
+                self.list_depth = self.list_depth.saturating_sub(1);
+            }
+            TagEnd::Item => {
+                self.finish(range.end);
+                self.items.pop();
+            }
+            TagEnd::Table => {
+                if let Some(t) = self.table.take() {
+                    let list = self.list_ctx();
+                    self.blocks.push(Block {
+                        kind: BlockKind::Table { alignments: t.alignments, head: t.head, rows: t.rows },
+                        quote_depth: self.quote_depth,
+                        list,
+                        range,
+                        spans: Vec::new(),
+                    });
+                }
+            }
+            TagEnd::TableHead => {
+                if let Some(t) = &mut self.table {
+                    t.head = std::mem::take(&mut t.cur_row);
+                }
+            }
+            TagEnd::TableRow => {
+                if let Some(t) = &mut self.table {
+                    let row = std::mem::take(&mut t.cur_row);
+                    t.rows.push(row);
+                }
+            }
+            TagEnd::TableCell => {
+                if let Some(t) = &mut self.table {
+                    if let Some(cell) = t.cur_cell.take() {
+                        t.cur_row.push(cell);
+                    }
+                }
+            }
+            TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
+            TagEnd::Strong => self.bold = self.bold.saturating_sub(1),
+            TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
+            TagEnd::Link => self.link = self.link.saturating_sub(1),
+            TagEnd::Image => {
+                self.image = self.image.saturating_sub(1);
+                if self.image == 0 {
+                    let alt = std::mem::take(&mut self.image_alt);
+                    let start = self.image_start;
+                    self.sink(Span {
+                        text: SpanText::Synthetic(format!("[image: {alt}]")),
+                        flags: flags::LINK,
+                        range: start..range.end,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn parse(src: &str) -> Vec<Block> {
+    Builder::new(src).build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts<'a>(src: &'a str, b: &'a Block) -> Vec<&'a str> {
+        b.spans.iter().map(|s| s.display(src)).collect()
+    }
+
+    #[test]
+    fn heading_and_paragraph() {
+        let src = "# Title\n\nSome **bold** text\n";
+        let blocks = parse(src);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].kind, BlockKind::Heading(1));
+        assert_eq!(texts(src, &blocks[0]), vec!["Title"]);
+        // the heading span maps exactly onto the source bytes of "Title"
+        assert_eq!(&src[blocks[0].spans[0].range.clone()], "Title");
+        assert_eq!(blocks[1].kind, BlockKind::Paragraph);
+        assert_eq!(texts(src, &blocks[1]), vec!["Some ", "bold", " text"]);
+        assert_eq!(blocks[1].spans[1].flags, flags::BOLD);
+        assert_eq!(&src[blocks[1].spans[1].range.clone()], "bold");
+    }
+
+    #[test]
+    fn list_items_carry_literal_markers() {
+        let src = "- one\n- [x] done\n\n1. first\n";
+        let blocks = parse(src);
+        assert_eq!(blocks.len(), 3);
+        let l0 = blocks[0].list.as_ref().unwrap();
+        assert_eq!(l0.marker.as_deref(), Some("- "));
+        assert_eq!(l0.depth, 0);
+        let l1 = blocks[1].list.as_ref().unwrap();
+        assert_eq!(l1.task, Some(true));
+        let l2 = blocks[2].list.as_ref().unwrap();
+        assert_eq!(l2.marker.as_deref(), Some("1. "));
+        assert_eq!(texts(src, &blocks[2]), vec!["first"]);
+    }
+
+    #[test]
+    fn quote_depth_and_code_block() {
+        let src = "> quoted\n\n```\nlet x = 1;\n```\n";
+        let blocks = parse(src);
+        assert_eq!(blocks[0].quote_depth, 1);
+        assert_eq!(texts(src, &blocks[0]), vec!["quoted"]);
+        assert_eq!(blocks[1].kind, BlockKind::CodeBlock);
+        assert_eq!(texts(src, &blocks[1]), vec!["let x = 1;\n"]);
+    }
+
+    #[test]
+    fn inline_code_maps_to_inner_bytes() {
+        let src = "run `cargo test` now\n";
+        let blocks = parse(src);
+        let code = &blocks[0].spans[1];
+        assert_eq!(code.flags, flags::CODE);
+        assert_eq!(code.text, SpanText::Verbatim);
+        assert_eq!(&src[code.range.clone()], "cargo test");
+    }
+
+    #[test]
+    fn soft_break_becomes_synthetic_space() {
+        let src = "line one\nline two\n";
+        let blocks = parse(src);
+        assert_eq!(blocks.len(), 1);
+        let sp = &blocks[0].spans[1];
+        assert_eq!(sp.text, SpanText::Synthetic(" ".into()));
+        assert_eq!(&src[sp.range.clone()], "\n");
+    }
+
+    #[test]
+    fn table_model() {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let blocks = parse(src);
+        match &blocks[0].kind {
+            BlockKind::Table { head, rows, .. } => {
+                assert_eq!(head.len(), 2);
+                assert_eq!(rows.len(), 1);
+                assert_eq!(head[0][0].display(src), "a");
+                assert_eq!(rows[0][1][0].display(src), "2");
+            }
+            other => panic!("expected table, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn image_becomes_placeholder() {
+        let src = "see ![a cat](cat.png) here\n";
+        let blocks = parse(src);
+        let img = &blocks[0].spans[1];
+        assert_eq!(img.text, SpanText::Synthetic("[image: a cat]".into()));
+    }
+
+    #[test]
+    fn yaml_front_matter_is_metadata_block() {
+        let src = "---\ntitle: Test\n---\n\nBody\n";
+        let blocks = parse(src);
+        assert_eq!(blocks[0].kind, BlockKind::Metadata);
+        assert_eq!(texts(src, &blocks[0]), vec!["title: Test\n"]);
+        assert_eq!(blocks[1].kind, BlockKind::Paragraph);
+    }
+
+    #[test]
+    fn strike_and_nested_emphasis() {
+        let src = "~~gone~~ and *it*\n";
+        let blocks = parse(src);
+        assert_eq!(blocks[0].spans[0].flags, flags::STRIKE);
+        assert_eq!(blocks[0].spans[2].flags, flags::ITALIC);
+    }
+}

@@ -20,6 +20,25 @@ pub struct Theme {
     pub dialog_button_focus: Style,
     pub input: Style,
     pub shadow: Style,
+    pub md: MdStyles,
+}
+
+/// Styles for markdown elements, used by both views.
+#[derive(Clone, Copy)]
+pub struct MdStyles {
+    pub heading: Style,
+    pub bold: Style,
+    pub italic: Style,
+    pub strike: Style,
+    pub code: Style,
+    pub code_block: Style,
+    pub link: Style,
+    pub marker: Style,
+    pub quote: Style,
+    pub table: Style,
+    pub rule: Style,
+    pub html: Style,
+    pub meta: Style,
 }
 
 /// Classic MS-DOS Edit look: grey on blue, grey chrome, red hotkeys.
@@ -39,6 +58,21 @@ pub const DOS_BLUE: Theme = Theme {
     dialog_button_focus: Style::new(Color::White, Color::DarkGreen),
     input: Style::new(Color::White, Color::DarkBlue),
     shadow: Style::new(Color::Grey, Color::Black),
+    md: MdStyles {
+        heading: Style::new(Color::White, Color::DarkBlue).with(attr::BOLD),
+        bold: Style::new(Color::White, Color::DarkBlue).with(attr::BOLD),
+        italic: Style::new(Color::Grey, Color::DarkBlue).with(attr::ITALIC),
+        strike: Style::new(Color::DarkGrey, Color::DarkBlue).with(attr::STRIKE),
+        code: Style::new(Color::Yellow, Color::DarkBlue),
+        code_block: Style::new(Color::Yellow, Color::DarkBlue),
+        link: Style::new(Color::Cyan, Color::DarkBlue).with(attr::UNDERLINE),
+        marker: Style::new(Color::Yellow, Color::DarkBlue).with(attr::BOLD),
+        quote: Style::new(Color::Cyan, Color::DarkBlue),
+        table: Style::new(Color::Cyan, Color::DarkBlue),
+        rule: Style::new(Color::DarkGrey, Color::DarkBlue),
+        html: Style::new(Color::DarkGrey, Color::DarkBlue),
+        meta: Style::new(Color::Green, Color::DarkBlue),
+    },
 };
 
 /// Blends with the user's terminal colors; emphasis via attributes.
@@ -58,6 +92,21 @@ pub const TERMINAL_NATIVE: Theme = Theme {
     dialog_button_focus: Style::new(Color::Reset, Color::Reset).with(attr::BOLD | attr::UNDERLINE),
     input: Style::new(Color::Reset, Color::Reset),
     shadow: Style::new(Color::Reset, Color::Reset).with(attr::DIM),
+    md: MdStyles {
+        heading: Style::new(Color::Reset, Color::Reset).with(attr::BOLD),
+        bold: Style::new(Color::Reset, Color::Reset).with(attr::BOLD),
+        italic: Style::new(Color::Reset, Color::Reset).with(attr::ITALIC),
+        strike: Style::new(Color::Reset, Color::Reset).with(attr::STRIKE),
+        code: Style::new(Color::Yellow, Color::Reset),
+        code_block: Style::new(Color::Yellow, Color::Reset),
+        link: Style::new(Color::Cyan, Color::Reset).with(attr::UNDERLINE),
+        marker: Style::new(Color::Yellow, Color::Reset).with(attr::BOLD),
+        quote: Style::new(Color::Cyan, Color::Reset),
+        table: Style::new(Color::Cyan, Color::Reset),
+        rule: Style::new(Color::Reset, Color::Reset).with(attr::DIM),
+        html: Style::new(Color::Reset, Color::Reset).with(attr::DIM),
+        meta: Style::new(Color::Green, Color::Reset),
+    },
 };
 
 pub fn by_name(name: &str) -> &'static Theme {

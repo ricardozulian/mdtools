@@ -8,8 +8,9 @@ use unicode_width::UnicodeWidthStr;
 use crate::buffer::TextBuffer;
 use crate::config::{self, Config};
 use crate::history::History;
+use crate::md::highlight::{self, Hl};
 use crate::term::input::{Action, Motion};
-use crate::term::screen::Screen;
+use crate::term::screen::{Screen, Style};
 use crate::theme::{self, Theme, DOS_BLUE, TERMINAL_NATIVE};
 use crate::ui::chrome::{self, StatusInfo};
 use crate::ui::dialogs::{self, After, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode};
@@ -43,6 +44,9 @@ pub struct App {
     pub focus: Focus,
     pub want_quit: bool,
     status_msg: Option<String>,
+    /// Markup-view highlight ranges, cached per buffer version.
+    highlights: Vec<(Range<usize>, Hl)>,
+    hl_version: u64,
 }
 
 impl App {
@@ -77,6 +81,8 @@ impl App {
             focus: Focus::Editor,
             want_quit: false,
             status_msg,
+            highlights: Vec::new(),
+            hl_version: u64::MAX,
         })
     }
 
@@ -511,6 +517,7 @@ impl App {
         self.modified = false;
         self.path = None;
         self.crlf = cfg!(windows);
+        self.hl_version = u64::MAX; // fresh buffer: invalidate highlight cache
         self.set_status("New file");
     }
 
@@ -527,6 +534,7 @@ impl App {
                 self.scroll_col = 0;
                 self.modified = false;
                 self.path = Some(path);
+                self.hl_version = u64::MAX; // fresh buffer: invalidate highlight cache
                 self.set_status(format!("Opened {}", self.doc_name()));
             }
             Err(e) => self.set_status(format!("Open failed: {e}")),
@@ -687,6 +695,11 @@ impl App {
         self.view_rows = view_rows;
         self.ensure_visible(w as usize, view_rows);
 
+        if self.hl_version != self.buffer.version() {
+            self.highlights = highlight::highlights(self.buffer.text());
+            self.hl_version = self.buffer.version();
+        }
+
         let open_menu = match &self.focus {
             Focus::Menu(ms) => Some(ms.open),
             _ => None,
@@ -736,6 +749,25 @@ impl App {
         }
     }
 
+    /// Per-byte styles for one markup-view line: base text style with
+    /// highlight ranges applied in event order (inner spans refine outer).
+    fn line_styles(&self, range: &Range<usize>) -> Vec<Style> {
+        let mut styles = vec![self.theme.text; range.len()];
+        for (r, hl) in &self.highlights {
+            let start = r.start.max(range.start);
+            let end = r.end.min(range.end);
+            if start >= end {
+                continue;
+            }
+            let over = hl_style(self.theme, *hl);
+            for s in &mut styles[start - range.start..end - range.start] {
+                // keep colors of the refining span, accumulate attributes
+                *s = Style { fg: over.fg, bg: over.bg, attrs: s.attrs | over.attrs };
+            }
+        }
+        styles
+    }
+
     fn draw_text_area(&self, screen: &mut Screen, y0: u16, w: u16, rows: usize) {
         let sel = self.sel_range();
         for r in 0..rows {
@@ -747,6 +779,7 @@ impl App {
             }
             let range = self.buffer.line_range(li);
             let line = self.buffer.line(li);
+            let styles = self.line_styles(&range);
             let mut vcol = 0usize;
             for (rel, g) in line.grapheme_indices(true) {
                 let off = range.start + rel;
@@ -764,7 +797,7 @@ impl App {
                     break;
                 }
                 let selected = sel.as_ref().is_some_and(|s| s.contains(&off));
-                let style = if selected { self.theme.selection } else { self.theme.text };
+                let style = if selected { self.theme.selection } else { styles[rel] };
                 if g == "\t" || start < self.scroll_col {
                     // tabs and left-clipped wide graphemes render as spaces
                     for v in start.max(self.scroll_col)..vcol.min(self.scroll_col + w as usize) {
@@ -785,6 +818,24 @@ impl App {
                 }
             }
         }
+    }
+}
+
+fn hl_style(theme: &Theme, hl: Hl) -> Style {
+    match hl {
+        Hl::Heading => theme.md.heading,
+        Hl::Bold => theme.md.bold,
+        Hl::Italic => theme.md.italic,
+        Hl::Strike => theme.md.strike,
+        Hl::CodeSpan => theme.md.code,
+        Hl::CodeBlock => theme.md.code_block,
+        Hl::Link => theme.md.link,
+        Hl::ListMarker => theme.md.marker,
+        Hl::QuoteMarker => theme.md.quote,
+        Hl::Table => theme.md.table,
+        Hl::Rule => theme.md.rule,
+        Hl::Html => theme.md.html,
+        Hl::Meta => theme.md.meta,
     }
 }
 
