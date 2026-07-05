@@ -1,0 +1,397 @@
+use std::path::{Path, PathBuf};
+
+use crate::term::input::{Action, Motion};
+use crate::term::screen::Screen;
+use crate::theme::Theme;
+
+/// What to do once a confirm/save flow completes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum After {
+    None,
+    New,
+    ShowOpen,
+    Exit,
+}
+
+// ---------------------------------------------------------------- widgets
+
+/// Single-line text field with horizontal scrolling.
+pub struct TextInput {
+    pub value: String,
+    pub cursor: usize,
+    scroll: usize,
+}
+
+impl TextInput {
+    pub fn new(value: impl Into<String>) -> Self {
+        let value = value.into();
+        let cursor = value.len();
+        TextInput { value, cursor, scroll: 0 }
+    }
+
+    /// Returns true if the action was consumed by the field.
+    pub fn handle(&mut self, action: Action) -> bool {
+        match action {
+            Action::Insert(c) => {
+                self.value.insert(self.cursor, c);
+                self.cursor += c.len_utf8();
+                true
+            }
+            Action::Backspace => {
+                if let Some(c) = self.value[..self.cursor].chars().next_back() {
+                    self.cursor -= c.len_utf8();
+                    self.value.remove(self.cursor);
+                }
+                true
+            }
+            Action::Delete => {
+                if self.cursor < self.value.len() {
+                    self.value.remove(self.cursor);
+                }
+                true
+            }
+            Action::Move { motion, .. } => match motion {
+                Motion::Left => {
+                    if let Some(c) = self.value[..self.cursor].chars().next_back() {
+                        self.cursor -= c.len_utf8();
+                    }
+                    true
+                }
+                Motion::Right => {
+                    if let Some(c) = self.value[self.cursor..].chars().next() {
+                        self.cursor += c.len_utf8();
+                    }
+                    true
+                }
+                Motion::Home => {
+                    self.cursor = 0;
+                    true
+                }
+                Motion::End => {
+                    self.cursor = self.value.len();
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Draws the field; returns the hardware-cursor position when focused.
+    pub fn draw(
+        &mut self,
+        screen: &mut Screen,
+        x: u16,
+        y: u16,
+        w: u16,
+        theme: &Theme,
+        focused: bool,
+    ) -> Option<(u16, u16)> {
+        let cur_col = self.value[..self.cursor].chars().count();
+        let w = w as usize;
+        if cur_col < self.scroll {
+            self.scroll = cur_col;
+        } else if cur_col >= self.scroll + w {
+            self.scroll = cur_col + 1 - w;
+        }
+        let visible: String = self.value.chars().skip(self.scroll).take(w).collect();
+        screen.fill(x, y, x + w as u16, " ", theme.input);
+        screen.print(x, y, &visible, theme.input);
+        focused.then(|| (x + (cur_col - self.scroll) as u16, y))
+    }
+}
+
+// ---------------------------------------------------------------- dialogs
+
+pub struct ConfirmDialog {
+    pub title: String,
+    pub message: String,
+    /// (label, hotkey)
+    pub buttons: Vec<(String, char)>,
+    pub sel: usize,
+    pub kind: ConfirmKind,
+}
+
+pub enum ConfirmKind {
+    /// Unsaved changes in the way of `after`: Save / Discard / Cancel.
+    Discard { after: After },
+    /// Save As target exists: Yes / No. `prev` restores the file dialog on No.
+    Overwrite { path: PathBuf, after: After, prev: Box<FileDialog> },
+}
+
+impl ConfirmDialog {
+    pub fn discard(doc_name: &str, after: After) -> Self {
+        ConfirmDialog {
+            title: "Unsaved Changes".into(),
+            message: format!("{doc_name} has unsaved changes."),
+            buttons: vec![("Save".into(), 's'), ("Discard".into(), 'd'), ("Cancel".into(), 'c')],
+            sel: 0,
+            kind: ConfirmKind::Discard { after },
+        }
+    }
+
+    pub fn overwrite(path: PathBuf, after: After, prev: Box<FileDialog>) -> Self {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        ConfirmDialog {
+            title: "Overwrite".into(),
+            message: format!("{name} already exists. Overwrite?"),
+            buttons: vec![("Yes".into(), 'y'), ("No".into(), 'n')],
+            sel: 1,
+            kind: ConfirmKind::Overwrite { path, after, prev },
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FileMode {
+    Open,
+    SaveAs,
+}
+
+pub struct FileDialog {
+    pub mode: FileMode,
+    pub dir: PathBuf,
+    pub input: TextInput,
+    /// (name, is_dir), ".." first, then dirs, then files.
+    pub entries: Vec<(String, bool)>,
+    pub sel: usize,
+    pub scroll: usize,
+    pub focus_list: bool,
+    pub after: After,
+    pub error: Option<String>,
+}
+
+impl FileDialog {
+    pub fn new(mode: FileMode, dir: PathBuf, filename: &str, after: After) -> Self {
+        let mut d = FileDialog {
+            mode,
+            dir,
+            input: TextInput::new(filename),
+            entries: Vec::new(),
+            sel: 0,
+            scroll: 0,
+            focus_list: false,
+            after,
+            error: None,
+        };
+        d.refresh();
+        d
+    }
+
+    pub fn refresh(&mut self) {
+        self.entries.clear();
+        self.sel = 0;
+        self.scroll = 0;
+        if self.dir.parent().is_some() {
+            self.entries.push(("..".into(), true));
+        }
+        match std::fs::read_dir(&self.dir) {
+            Ok(rd) => {
+                let mut dirs = Vec::new();
+                let mut files = Vec::new();
+                for e in rd.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                    if is_dir {
+                        dirs.push(name);
+                    } else {
+                        files.push(name);
+                    }
+                }
+                dirs.sort_by_key(|s| s.to_lowercase());
+                files.sort_by_key(|s| s.to_lowercase());
+                self.entries.extend(dirs.into_iter().map(|d| (d, true)));
+                self.entries.extend(files.into_iter().map(|f| (f, false)));
+            }
+            Err(e) => self.error = Some(format!("Cannot read directory: {e}")),
+        }
+    }
+
+    pub fn cd(&mut self, target: &Path) {
+        if let Ok(canon) = std::fs::canonicalize(target) {
+            self.dir = canon;
+        } else {
+            self.dir = target.to_path_buf();
+        }
+        self.error = None;
+        self.refresh();
+    }
+
+    /// The path the dialog currently points at (input resolved against dir).
+    pub fn resolve(&self) -> PathBuf {
+        let p = PathBuf::from(self.input.value.trim());
+        if p.is_absolute() { p } else { self.dir.join(p) }
+    }
+}
+
+pub enum Dialog {
+    About,
+    Confirm(ConfirmDialog),
+    File(FileDialog),
+}
+
+// ---------------------------------------------------------------- drawing
+
+/// Fill a bordered, shadowed frame with a centered title; returns interior origin.
+pub fn draw_frame(
+    screen: &mut Screen,
+    theme: &Theme,
+    x0: u16,
+    y0: u16,
+    w: u16,
+    h: u16,
+    title: &str,
+) {
+    let inner = (w - 2) as usize;
+    screen.print(x0, y0, &format!("┌{}┐", "─".repeat(inner)), theme.dialog_border);
+    if !title.is_empty() {
+        let t = format!(" {title} ");
+        let tx = x0 + 1 + ((inner.saturating_sub(t.chars().count())) / 2) as u16;
+        screen.print(tx, y0, &t, theme.dialog_border);
+    }
+    for y in y0 + 1..y0 + h - 1 {
+        screen.print(x0, y, "│", theme.dialog_border);
+        screen.fill(x0 + 1, y, x0 + w - 1, " ", theme.dialog);
+        screen.print(x0 + w - 1, y, "│", theme.dialog_border);
+    }
+    screen.print(x0, y0 + h - 1, &format!("└{}┘", "─".repeat(inner)), theme.dialog_border);
+    // drop shadow: right two columns and bottom row
+    for y in y0 + 1..y0 + h + 1 {
+        screen.shade(x0 + w, y, theme.shadow);
+        screen.shade(x0 + w + 1, y, theme.shadow);
+    }
+    for x in x0 + 2..x0 + w + 2 {
+        screen.shade(x, y0 + h, theme.shadow);
+    }
+}
+
+fn draw_buttons(
+    screen: &mut Screen,
+    theme: &Theme,
+    y: u16,
+    cx: u16,
+    buttons: &[(String, char)],
+    sel: usize,
+) {
+    let total: usize = buttons.iter().map(|(l, _)| l.chars().count() + 6).sum::<usize>() - 2;
+    let mut x = cx.saturating_sub((total / 2) as u16);
+    for (i, (label, _)) in buttons.iter().enumerate() {
+        let style = if i == sel { theme.dialog_button_focus } else { theme.dialog_button };
+        let text = format!("[ {label} ]");
+        x = screen.print(x, y, &text, style);
+        x += 2;
+    }
+}
+
+/// Draw the active dialog; returns a hardware-cursor position if a field is focused.
+pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(u16, u16)> {
+    let (sw, sh) = screen.size();
+    match dialog {
+        Dialog::About => {
+            let lines = [
+                concat!("mdperfect ", env!("CARGO_PKG_VERSION")),
+                "",
+                "A DOS-style dual-view Markdown editor",
+                "for the terminal.",
+                "",
+                "Markup and formatted views, one document.",
+            ];
+            let w = 48u16.min(sw.saturating_sub(4));
+            let h = lines.len() as u16 + 4;
+            let x0 = (sw - w) / 2;
+            let y0 = (sh.saturating_sub(h)) / 2;
+            draw_frame(screen, theme, x0, y0, w, h, "About");
+            for (i, line) in lines.iter().enumerate() {
+                let tx = x0 + 1 + ((w as usize - 2).saturating_sub(line.chars().count()) / 2) as u16;
+                screen.print(tx, y0 + 1 + i as u16, line, theme.dialog);
+            }
+            draw_buttons(screen, theme, y0 + h - 2, x0 + w / 2, &[("OK".into(), 'o')], 0);
+            None
+        }
+        Dialog::Confirm(c) => {
+            let w = (c.message.chars().count() as u16 + 6).clamp(30, sw.saturating_sub(4));
+            let h = 7;
+            let x0 = (sw - w) / 2;
+            let y0 = (sh.saturating_sub(h)) / 2;
+            draw_frame(screen, theme, x0, y0, w, h, &c.title);
+            let mx = x0 + 1 + ((w as usize - 2).saturating_sub(c.message.chars().count()) / 2) as u16;
+            screen.print(mx, y0 + 2, &c.message, theme.dialog);
+            draw_buttons(screen, theme, y0 + 4, x0 + w / 2, &c.buttons, c.sel);
+            None
+        }
+        Dialog::File(f) => {
+            let w = 56u16.min(sw.saturating_sub(4));
+            let list_rows = 10u16.min(sh.saturating_sub(12)).max(3);
+            let h = list_rows + 8;
+            let x0 = (sw - w) / 2;
+            let y0 = (sh.saturating_sub(h)) / 2;
+            let title = match f.mode {
+                FileMode::Open => "Open",
+                FileMode::SaveAs => "Save As",
+            };
+            draw_frame(screen, theme, x0, y0, w, h, title);
+
+            // current directory (left-truncated)
+            let dir_str = f.dir.display().to_string();
+            let max = (w - 4) as usize;
+            let shown: String = if dir_str.chars().count() > max {
+                let tail: String = dir_str
+                    .chars()
+                    .skip(dir_str.chars().count() - (max - 3))
+                    .collect();
+                format!("...{tail}")
+            } else {
+                dir_str
+            };
+            screen.print(x0 + 2, y0 + 1, &shown, theme.dialog);
+
+            screen.print(x0 + 2, y0 + 2, "File name:", theme.dialog);
+            let cursor = f.input.draw(screen, x0 + 2, y0 + 3, w - 4, theme, !f.focus_list);
+
+            // list frame
+            let ly0 = y0 + 4;
+            let inner = (w - 6) as usize;
+            screen.print(x0 + 2, ly0, &format!("┌{}┐", "─".repeat(inner)), theme.dialog_border);
+            // keep selection in view
+            if f.sel < f.scroll {
+                f.scroll = f.sel;
+            } else if f.sel >= f.scroll + list_rows as usize {
+                f.scroll = f.sel + 1 - list_rows as usize;
+            }
+            for r in 0..list_rows {
+                let y = ly0 + 1 + r;
+                screen.print(x0 + 2, y, "│", theme.dialog_border);
+                screen.fill(x0 + 3, y, x0 + 3 + inner as u16, " ", theme.dialog);
+                if let Some((name, is_dir)) = f.entries.get(f.scroll + r as usize) {
+                    let selected = f.scroll + r as usize == f.sel;
+                    let style = if selected && f.focus_list {
+                        theme.menu_sel
+                    } else if selected {
+                        theme.dialog_button
+                    } else {
+                        theme.dialog
+                    };
+                    let text = if *is_dir { format!("{name}{}", std::path::MAIN_SEPARATOR) } else { name.clone() };
+                    let clipped: String = text.chars().take(inner - 1).collect();
+                    screen.fill(x0 + 3, y, x0 + 3 + inner as u16, " ", style);
+                    screen.print(x0 + 3, y, &clipped, style);
+                }
+                screen.print(x0 + 3 + inner as u16, y, "│", theme.dialog_border);
+            }
+            screen.print(
+                x0 + 2,
+                ly0 + 1 + list_rows,
+                &format!("└{}┘", "─".repeat(inner)),
+                theme.dialog_border,
+            );
+
+            let hint = match &f.error {
+                Some(e) => e.clone(),
+                None => "Tab=Switch  Enter=OK  Esc=Cancel".to_string(),
+            };
+            let hx = x0 + 1 + ((w as usize - 2).saturating_sub(hint.chars().count()) / 2) as u16;
+            screen.print(hx, y0 + h - 2, &hint, theme.dialog);
+            cursor
+        }
+    }
+}

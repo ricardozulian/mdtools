@@ -1,22 +1,12 @@
 use crate::term::screen::Screen;
 use crate::theme::Theme;
-
-pub const MENUS: &[(&str, char)] = &[("File", 'f'), ("Edit", 'e'), ("View", 'v'), ("Help", 'h')];
-
-/// Column where each menu title starts on the bar (mirrors draw_menubar layout).
-pub fn menu_title_col(index: usize) -> u16 {
-    let mut x = 2u16;
-    for (title, _) in MENUS.iter().take(index) {
-        x += title.len() as u16 + 2;
-    }
-    x
-}
+use crate::ui::menu::{title_col, MENUS};
 
 pub fn draw_menubar(screen: &mut Screen, theme: &Theme, open: Option<usize>) {
     let (w, _) = screen.size();
     screen.fill(0, 0, w, " ", theme.menubar);
-    for (i, (title, _)) in MENUS.iter().enumerate() {
-        let x = menu_title_col(i);
+    for (i, def) in MENUS.iter().enumerate() {
+        let x = title_col(i);
         let selected = open == Some(i);
         let (body, hot) = if selected {
             (theme.menu_sel, theme.menu_sel_hotkey)
@@ -24,7 +14,7 @@ pub fn draw_menubar(screen: &mut Screen, theme: &Theme, open: Option<usize>) {
             (theme.menubar, theme.menubar_hotkey)
         };
         screen.put(x.saturating_sub(1), 0, " ", body);
-        let mut chars = title.chars();
+        let mut chars = def.title.chars();
         if let Some(first) = chars.next() {
             screen.put(x, 0, &first.to_string(), hot);
             let rest: String = chars.collect();

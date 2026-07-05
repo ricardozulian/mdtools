@@ -1,5 +1,6 @@
 mod app;
 mod buffer;
+mod config;
 mod history;
 mod term;
 mod theme;

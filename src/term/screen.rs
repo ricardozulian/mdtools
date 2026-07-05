@@ -138,10 +138,13 @@ impl Screen {
         }
     }
 
-    pub fn fill_rows(&mut self, y0: u16, y1: u16, style: Style) {
-        for y in y0..y1.min(self.h) {
-            self.fill(0, y, self.w, " ", style);
+    /// Recolor a cell without changing its grapheme (DOS-style drop shadows).
+    pub fn shade(&mut self, x: u16, y: u16, style: Style) {
+        if x >= self.w || y >= self.h {
+            return;
         }
+        let i = self.idx(x, y);
+        self.cells[i].style = style;
     }
 
     pub fn flush(&mut self, out: &mut impl Write) -> io::Result<()> {

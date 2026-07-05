@@ -6,13 +6,22 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::buffer::TextBuffer;
+use crate::config::{self, Config};
 use crate::history::History;
 use crate::term::input::{Action, Motion};
 use crate::term::screen::Screen;
-use crate::theme::{Theme, DOS_BLUE};
+use crate::theme::{self, Theme, DOS_BLUE, TERMINAL_NATIVE};
 use crate::ui::chrome::{self, StatusInfo};
+use crate::ui::dialogs::{self, After, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode};
+use crate::ui::menu::{self, Command, MenuState};
 
 const TAB_STOP: usize = 4;
+
+pub enum Focus {
+    Editor,
+    Menu(MenuState),
+    Dialog(Dialog),
+}
 
 pub struct App {
     pub buffer: TextBuffer,
@@ -31,8 +40,8 @@ pub struct App {
     pub path: Option<PathBuf>,
     crlf: bool,
     pub theme: &'static Theme,
+    pub focus: Focus,
     pub want_quit: bool,
-    quit_confirm: bool,
     status_msg: Option<String>,
 }
 
@@ -51,6 +60,7 @@ impl App {
             },
             None => (String::new(), cfg!(windows), None),
         };
+        let cfg = config::load();
         Ok(App {
             buffer: TextBuffer::from_string(text),
             history: History::new(),
@@ -63,11 +73,19 @@ impl App {
             modified: false,
             path,
             crlf,
-            theme: &DOS_BLUE,
+            theme: theme::by_name(cfg.theme.as_deref().unwrap_or("")),
+            focus: Focus::Editor,
             want_quit: false,
-            quit_confirm: false,
             status_msg,
         })
+    }
+
+    fn doc_name(&self) -> String {
+        self.path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled".to_string())
     }
 
     pub fn sel_range(&self) -> Option<Range<usize>> {
@@ -81,6 +99,8 @@ impl App {
     fn set_status(&mut self, msg: impl Into<String>) {
         self.status_msg = Some(msg.into());
     }
+
+    // ------------------------------------------------------------ editing
 
     /// Single mutation path for user edits: replaces `range` with `text`,
     /// records history, and moves the cursor to the end of the insertion.
@@ -103,11 +123,47 @@ impl App {
         self.apply_edit(range, text);
     }
 
+    fn undo(&mut self) {
+        if let Some(cursor) = self.history.undo(&mut self.buffer) {
+            self.cursor = cursor;
+            self.anchor = None;
+            self.goal_col = None;
+            self.modified = true;
+        } else {
+            self.set_status("Nothing to undo");
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(cursor) = self.history.redo(&mut self.buffer) {
+            self.cursor = cursor;
+            self.anchor = None;
+            self.goal_col = None;
+            self.modified = true;
+        } else {
+            self.set_status("Nothing to redo");
+        }
+    }
+
+    fn select_all(&mut self) {
+        self.anchor = Some(0);
+        self.cursor = self.buffer.len();
+        self.history.break_group();
+    }
+
+    // ------------------------------------------------------------ input routing
+
     pub fn handle(&mut self, action: Action) {
         self.status_msg = None;
-        if !matches!(action, Action::Quit) {
-            self.quit_confirm = false;
+        let focus = std::mem::replace(&mut self.focus, Focus::Editor);
+        match focus {
+            Focus::Editor => self.handle_editor(action),
+            Focus::Menu(ms) => self.handle_menu(ms, action),
+            Focus::Dialog(d) => self.handle_dialog(d, action),
         }
+    }
+
+    fn handle_editor(&mut self, action: Action) {
         match action {
             Action::None | Action::Resize(..) => {}
             Action::Insert(c) => {
@@ -137,49 +193,382 @@ impl App {
                 }
             }
             Action::Move { motion, select } => self.do_move(motion, select),
-            Action::Undo => {
-                if let Some(cursor) = self.history.undo(&mut self.buffer) {
-                    self.cursor = cursor;
-                    self.anchor = None;
-                    self.goal_col = None;
-                    self.modified = true;
-                } else {
-                    self.set_status("Nothing to undo");
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
+            Action::SelectAll => self.select_all(),
+            Action::Escape => self.anchor = None,
+            Action::Save => self.execute(Command::Save),
+            Action::Quit => self.execute(Command::Exit),
+            Action::Menu(None) => self.focus = Focus::Menu(MenuState::new(0)),
+            Action::Menu(Some(c)) => {
+                if let Some(i) = menu::menu_by_hotkey(c) {
+                    self.focus = Focus::Menu(MenuState::new(i));
                 }
             }
-            Action::Redo => {
-                if let Some(cursor) = self.history.redo(&mut self.buffer) {
-                    self.cursor = cursor;
-                    self.anchor = None;
-                    self.goal_col = None;
-                    self.modified = true;
-                } else {
-                    self.set_status("Nothing to redo");
+            Action::Cut | Action::Copy | Action::Paste => {
+                self.set_status("Clipboard: coming soon")
+            }
+            Action::ToggleView => self.set_status("Formatted view: coming soon"),
+        }
+    }
+
+    fn handle_menu(&mut self, mut ms: MenuState, action: Action) {
+        match action {
+            Action::Escape | Action::Menu(None) => {} // close, focus back to editor
+            Action::Move { motion: Motion::Left, .. } => {
+                ms.switch_menu(-1);
+                self.focus = Focus::Menu(ms);
+            }
+            Action::Move { motion: Motion::Right, .. } => {
+                ms.switch_menu(1);
+                self.focus = Focus::Menu(ms);
+            }
+            Action::Move { motion: Motion::Up, .. } => {
+                ms.move_sel(-1);
+                self.focus = Focus::Menu(ms);
+            }
+            Action::Move { motion: Motion::Down, .. } => {
+                ms.move_sel(1);
+                self.focus = Focus::Menu(ms);
+            }
+            Action::Enter => {
+                if let Some(cmd) = ms.selected_cmd() {
+                    self.execute(cmd);
                 }
             }
-            Action::SelectAll => {
-                self.anchor = Some(0);
-                self.cursor = self.buffer.len();
-                self.history.break_group();
+            Action::Insert(c) => {
+                if let Some(cmd) = ms.cmd_by_hotkey(c) {
+                    self.execute(cmd);
+                } else if let Some(i) = menu::menu_by_hotkey(c) {
+                    self.focus = Focus::Menu(MenuState::new(i));
+                } else {
+                    self.focus = Focus::Menu(ms);
+                }
             }
+            Action::Menu(Some(c)) => {
+                if let Some(i) = menu::menu_by_hotkey(c)
+                    && i != ms.open
+                {
+                    self.focus = Focus::Menu(MenuState::new(i));
+                }
+                // same menu: toggle closed
+            }
+            _ => self.focus = Focus::Menu(ms), // ignore, stay open
+        }
+    }
+
+    fn handle_dialog(&mut self, dialog: Dialog, action: Action) {
+        match dialog {
+            Dialog::About => match action {
+                Action::Enter | Action::Escape | Action::Insert(_) => {}
+                _ => self.focus = Focus::Dialog(Dialog::About),
+            },
+            Dialog::Confirm(c) => self.handle_confirm(c, action),
+            Dialog::File(f) => self.handle_file_dialog(f, action),
+        }
+    }
+
+    fn handle_confirm(&mut self, mut c: ConfirmDialog, action: Action) {
+        let n = c.buttons.len();
+        match action {
             Action::Escape => {
-                self.anchor = None;
+                // Esc = Cancel for discard; back to Save As for overwrite
+                if let ConfirmKind::Overwrite { prev, .. } = c.kind {
+                    self.focus = Focus::Dialog(Dialog::File(*prev));
+                }
             }
-            Action::Save => self.save(),
-            Action::Quit => {
-                if self.modified && !self.quit_confirm {
-                    self.quit_confirm = true;
-                    self.set_status("Unsaved changes! Ctrl+Q again to discard, Ctrl+S to save");
+            Action::Move { motion: Motion::Left | Motion::Up, .. } => {
+                c.sel = (c.sel + n - 1) % n;
+                self.focus = Focus::Dialog(Dialog::Confirm(c));
+            }
+            Action::Move { motion: Motion::Right | Motion::Down, .. } | Action::Tab => {
+                c.sel = (c.sel + 1) % n;
+                self.focus = Focus::Dialog(Dialog::Confirm(c));
+            }
+            Action::Insert(ch) => {
+                let ch = ch.to_ascii_lowercase();
+                match c.buttons.iter().position(|(_, h)| *h == ch) {
+                    Some(i) => self.confirm_activate(c, i),
+                    None => self.focus = Focus::Dialog(Dialog::Confirm(c)),
+                }
+            }
+            Action::Enter => {
+                let sel = c.sel;
+                self.confirm_activate(c, sel);
+            }
+            _ => self.focus = Focus::Dialog(Dialog::Confirm(c)),
+        }
+    }
+
+    fn confirm_activate(&mut self, c: ConfirmDialog, button: usize) {
+        match c.kind {
+            ConfirmKind::Discard { after } => match button {
+                0 => self.save_then(after),
+                1 => self.do_after(after),
+                _ => {} // Cancel: dialog closes
+            },
+            ConfirmKind::Overwrite { path, after, prev } => match button {
+                0 => self.write_to(path, after),
+                _ => self.focus = Focus::Dialog(Dialog::File(*prev)),
+            },
+        }
+    }
+
+    fn handle_file_dialog(&mut self, mut f: FileDialog, action: Action) {
+        match action {
+            Action::Escape => {}
+            Action::Tab => {
+                f.focus_list = !f.focus_list;
+                self.focus = Focus::Dialog(Dialog::File(f));
+            }
+            Action::Enter => {
+                if f.focus_list {
+                    if let Some((name, is_dir)) = f.entries.get(f.sel).cloned() {
+                        if is_dir {
+                            let target = f.dir.join(&name);
+                            f.cd(&target);
+                            self.focus = Focus::Dialog(Dialog::File(f));
+                        } else {
+                            f.input = dialogs::TextInput::new(name);
+                            self.file_dialog_accept(f);
+                        }
+                    } else {
+                        self.focus = Focus::Dialog(Dialog::File(f));
+                    }
+                } else {
+                    self.file_dialog_accept(f);
+                }
+            }
+            Action::Move { motion, .. } if f.focus_list => {
+                let n = f.entries.len();
+                if n > 0 {
+                    f.sel = match motion {
+                        Motion::Up => (f.sel + n - 1) % n,
+                        Motion::Down => (f.sel + 1) % n,
+                        Motion::PageUp => f.sel.saturating_sub(8),
+                        Motion::PageDown => (f.sel + 8).min(n - 1),
+                        Motion::Home | Motion::DocHome => 0,
+                        Motion::End | Motion::DocEnd => n - 1,
+                        _ => f.sel,
+                    };
+                    if let Some((name, is_dir)) = f.entries.get(f.sel)
+                        && !is_dir
+                    {
+                        f.input = dialogs::TextInput::new(name.clone());
+                    }
+                }
+                self.focus = Focus::Dialog(Dialog::File(f));
+            }
+            Action::Move { motion: Motion::Down, .. } => {
+                f.focus_list = true;
+                self.focus = Focus::Dialog(Dialog::File(f));
+            }
+            other => {
+                f.input.handle(other);
+                self.focus = Focus::Dialog(Dialog::File(f));
+            }
+        }
+    }
+
+    fn file_dialog_accept(&mut self, mut f: FileDialog) {
+        if f.input.value.trim().is_empty() {
+            f.error = Some("Enter a file name".into());
+            self.focus = Focus::Dialog(Dialog::File(f));
+            return;
+        }
+        let target = f.resolve();
+        if target.is_dir() {
+            f.cd(&target.clone());
+            f.input = dialogs::TextInput::new("");
+            self.focus = Focus::Dialog(Dialog::File(f));
+            return;
+        }
+        match f.mode {
+            FileMode::Open => {
+                if target.exists() {
+                    self.open_file(target);
+                } else {
+                    f.error = Some("File not found".into());
+                    self.focus = Focus::Dialog(Dialog::File(f));
+                }
+            }
+            FileMode::SaveAs => {
+                let after = f.after;
+                if target.exists() && Some(&target) != self.path.as_ref() {
+                    self.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::overwrite(
+                        target,
+                        after,
+                        Box::new(f),
+                    )));
+                } else {
+                    self.write_to(target, after);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ commands
+
+    pub fn execute(&mut self, cmd: Command) {
+        match cmd {
+            Command::New => {
+                if self.modified {
+                    self.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::discard(
+                        &self.doc_name(),
+                        After::New,
+                    )));
+                } else {
+                    self.new_file();
+                }
+            }
+            Command::Open => {
+                if self.modified {
+                    self.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::discard(
+                        &self.doc_name(),
+                        After::ShowOpen,
+                    )));
+                } else {
+                    self.show_open();
+                }
+            }
+            Command::Save => {
+                if self.path.is_some() {
+                    self.save();
+                } else {
+                    self.show_save_as(After::None);
+                }
+            }
+            Command::SaveAs => self.show_save_as(After::None),
+            Command::Exit => {
+                if self.modified {
+                    self.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::discard(
+                        &self.doc_name(),
+                        After::Exit,
+                    )));
                 } else {
                     self.want_quit = true;
                 }
             }
-            // wired up in later milestones
-            Action::Cut | Action::Copy | Action::Paste => self.set_status("Clipboard: coming soon"),
-            Action::Menu(_) => self.set_status("Menus: coming soon"),
-            Action::ToggleView => self.set_status("Formatted view: coming soon"),
+            Command::Undo => self.undo(),
+            Command::Redo => self.redo(),
+            Command::SelectAll => self.select_all(),
+            Command::Cut | Command::Copy | Command::Paste => {
+                self.set_status("Clipboard: coming soon")
+            }
+            Command::ToggleView => self.set_status("Formatted view: coming soon"),
+            Command::ThemeToggle => {
+                self.theme = if self.theme.name == DOS_BLUE.name { &TERMINAL_NATIVE } else { &DOS_BLUE };
+                config::save(&Config { theme: Some(self.theme.name.to_string()) });
+                self.set_status(format!("Theme: {}", self.theme.name));
+            }
+            Command::About => self.focus = Focus::Dialog(Dialog::About),
         }
     }
+
+    fn do_after(&mut self, after: After) {
+        match after {
+            After::None => {}
+            After::New => self.new_file(),
+            After::ShowOpen => self.show_open(),
+            After::Exit => self.want_quit = true,
+        }
+    }
+
+    fn start_dir(&self) -> PathBuf {
+        self.path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_path_buf())
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    fn show_open(&mut self) {
+        self.focus =
+            Focus::Dialog(Dialog::File(FileDialog::new(FileMode::Open, self.start_dir(), "", After::None)));
+    }
+
+    fn show_save_as(&mut self, after: After) {
+        let name = self.doc_name();
+        let suggested = if self.path.is_some() { name.as_str() } else { "" };
+        self.focus = Focus::Dialog(Dialog::File(FileDialog::new(
+            FileMode::SaveAs,
+            self.start_dir(),
+            suggested,
+            after,
+        )));
+    }
+
+    fn new_file(&mut self) {
+        self.buffer = TextBuffer::new();
+        self.history = History::new();
+        self.cursor = 0;
+        self.anchor = None;
+        self.goal_col = None;
+        self.scroll_row = 0;
+        self.scroll_col = 0;
+        self.modified = false;
+        self.path = None;
+        self.crlf = cfg!(windows);
+        self.set_status("New file");
+    }
+
+    fn open_file(&mut self, path: PathBuf) {
+        match std::fs::read_to_string(&path) {
+            Ok(raw) => {
+                self.crlf = raw.contains("\r\n");
+                self.buffer = TextBuffer::from_string(raw.replace("\r\n", "\n").replace('\r', "\n"));
+                self.history = History::new();
+                self.cursor = 0;
+                self.anchor = None;
+                self.goal_col = None;
+                self.scroll_row = 0;
+                self.scroll_col = 0;
+                self.modified = false;
+                self.path = Some(path);
+                self.set_status(format!("Opened {}", self.doc_name()));
+            }
+            Err(e) => self.set_status(format!("Open failed: {e}")),
+        }
+    }
+
+    pub fn save(&mut self) {
+        if let Some(path) = self.path.clone() {
+            self.write_to(path, After::None);
+        } else {
+            self.show_save_as(After::None);
+        }
+    }
+
+    /// Save the buffer to `path`; on success adopt the path and continue `after`.
+    fn write_to(&mut self, path: PathBuf, after: After) {
+        let mut out = self.buffer.text().to_string();
+        if self.crlf {
+            out = out.replace('\n', "\r\n");
+        }
+        match std::fs::write(&path, out) {
+            Ok(()) => {
+                self.path = Some(path);
+                self.modified = false;
+                self.set_status(format!("Saved {}", self.doc_name()));
+                self.do_after(after);
+            }
+            Err(e) => self.set_status(format!("Save failed: {e}")),
+        }
+    }
+
+    /// "Save" chosen from an unsaved-changes prompt: save (asking for a
+    /// name if needed), then continue with `after`.
+    fn save_then(&mut self, after: After) {
+        if let Some(path) = self.path.clone() {
+            self.write_to(path, after);
+        } else {
+            self.show_save_as(after);
+        }
+    }
+
+    // ------------------------------------------------------------ movement
 
     fn do_move(&mut self, motion: Motion, select: bool) {
         self.history.break_group();
@@ -270,25 +659,6 @@ impl App {
         self.goal_col = Some(vcol);
     }
 
-    pub fn save(&mut self) {
-        let Some(path) = self.path.clone() else {
-            self.set_status("No file name — start as: mdperfect <file>");
-            return;
-        };
-        let mut out = self.buffer.text().to_string();
-        if self.crlf {
-            out = out.replace('\n', "\r\n");
-        }
-        match std::fs::write(&path, out) {
-            Ok(()) => {
-                self.modified = false;
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                self.set_status(format!("Saved {}", name.unwrap_or_default()));
-            }
-            Err(e) => self.set_status(format!("Save failed: {e}")),
-        }
-    }
-
     fn ensure_visible(&mut self, view_cols: usize, view_rows: usize) {
         let line = self.buffer.line_of(self.cursor);
         let max_top = self.buffer.line_count().saturating_sub(view_rows);
@@ -306,6 +676,8 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------------ drawing
+
     pub fn draw(&mut self, screen: &mut Screen) {
         let (w, h) = screen.size();
         if w == 0 || h < 3 {
@@ -315,16 +687,25 @@ impl App {
         self.view_rows = view_rows;
         self.ensure_visible(w as usize, view_rows);
 
-        chrome::draw_menubar(screen, self.theme, None);
+        let open_menu = match &self.focus {
+            Focus::Menu(ms) => Some(ms.open),
+            _ => None,
+        };
+        chrome::draw_menubar(screen, self.theme, open_menu);
         self.draw_text_area(screen, 1, w, view_rows);
 
         let line = self.buffer.line_of(self.cursor);
         let col = visual_col(self.buffer.line(line), self.cursor - self.buffer.line_start(line));
+        let menu_hint = "Arrows=Navigate  Enter=Select  Esc=Close";
+        let message = match &self.focus {
+            Focus::Menu(_) => Some(menu_hint),
+            _ => self.status_msg.as_deref(),
+        };
         chrome::draw_status(
             screen,
             self.theme,
             &StatusInfo {
-                message: self.status_msg.as_deref(),
+                message,
                 line: line + 1,
                 col: col + 1,
                 modified: self.modified,
@@ -332,13 +713,26 @@ impl App {
             },
         );
 
-        // hardware cursor placement
-        let row = line as isize - self.scroll_row as isize;
-        let x = col as isize - self.scroll_col as isize;
-        if (0..view_rows as isize).contains(&row) && (0..w as isize).contains(&x) {
-            screen.set_cursor(Some((x as u16, row as u16 + 1)));
-        } else {
-            screen.set_cursor(None);
+        // hardware cursor: editor caret, dialog field caret, or hidden
+        match &mut self.focus {
+            Focus::Editor => {
+                let row = line as isize - self.scroll_row as isize;
+                let x = col as isize - self.scroll_col as isize;
+                if (0..view_rows as isize).contains(&row) && (0..w as isize).contains(&x) {
+                    screen.set_cursor(Some((x as u16, row as u16 + 1)));
+                } else {
+                    screen.set_cursor(None);
+                }
+            }
+            Focus::Menu(ms) => {
+                let theme = self.theme;
+                menu::draw_dropdown(screen, theme, ms, theme.name);
+                screen.set_cursor(None);
+            }
+            Focus::Dialog(d) => {
+                let cursor = dialogs::draw(screen, self.theme, d);
+                screen.set_cursor(cursor);
+            }
         }
     }
 
@@ -381,12 +775,13 @@ impl App {
                 }
             }
             // show that a selection includes this line's newline
-            if let Some(s) = &sel {
-                if s.contains(&range.end) && range.end < self.buffer.len() {
-                    let x = vcol as isize - self.scroll_col as isize;
-                    if (0..w as isize).contains(&x) {
-                        screen.put(x as u16, y, " ", self.theme.selection);
-                    }
+            if let Some(s) = &sel
+                && s.contains(&range.end)
+                && range.end < self.buffer.len()
+            {
+                let x = vcol as isize - self.scroll_col as isize;
+                if (0..w as isize).contains(&x) {
+                    screen.put(x as u16, y, " ", self.theme.selection);
                 }
             }
         }
@@ -472,12 +867,53 @@ mod tests {
     }
 
     #[test]
-    fn quit_requires_confirm_when_modified() {
+    fn quit_with_unsaved_changes_shows_confirm_dialog() {
         let mut a = app_with("");
         a.handle(Action::Insert('x'));
         a.handle(Action::Quit);
         assert!(!a.want_quit);
-        a.handle(Action::Quit);
+        assert!(matches!(a.focus, Focus::Dialog(Dialog::Confirm(_))));
+        // move to "Discard", activate
+        a.handle(Action::Move { motion: Motion::Right, select: false });
+        a.handle(Action::Enter);
         assert!(a.want_quit);
+    }
+
+    #[test]
+    fn quit_confirm_cancel_returns_to_editor() {
+        let mut a = app_with("");
+        a.handle(Action::Insert('x'));
+        a.handle(Action::Quit);
+        a.handle(Action::Escape);
+        assert!(!a.want_quit);
+        assert!(matches!(a.focus, Focus::Editor));
+        assert_eq!(a.buffer.text(), "x");
+    }
+
+    #[test]
+    fn menu_opens_navigates_and_executes() {
+        let mut a = app_with("abc");
+        a.handle(Action::Menu(Some('e'))); // Edit menu
+        assert!(matches!(a.focus, Focus::Menu(_)));
+        a.handle(Action::Insert('l')); // Select All hotkey
+        assert!(matches!(a.focus, Focus::Editor));
+        assert_eq!(a.sel_range(), Some(0..3));
+    }
+
+    #[test]
+    fn f10_menu_esc_closes() {
+        let mut a = app_with("");
+        a.handle(Action::Menu(None));
+        assert!(matches!(a.focus, Focus::Menu(_)));
+        a.handle(Action::Escape);
+        assert!(matches!(a.focus, Focus::Editor));
+    }
+
+    #[test]
+    fn new_command_on_clean_buffer_resets() {
+        let mut a = app_with("abc");
+        a.execute(Command::New);
+        assert_eq!(a.buffer.text(), "");
+        assert!(a.path.is_none());
     }
 }

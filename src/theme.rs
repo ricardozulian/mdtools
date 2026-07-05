@@ -18,6 +18,7 @@ pub struct Theme {
     pub dialog_border: Style,
     pub dialog_button: Style,
     pub dialog_button_focus: Style,
+    pub input: Style,
     pub shadow: Style,
 }
 
@@ -36,6 +37,7 @@ pub const DOS_BLUE: Theme = Theme {
     dialog_border: Style::new(Color::Black, Color::Grey),
     dialog_button: Style::new(Color::Black, Color::Cyan),
     dialog_button_focus: Style::new(Color::White, Color::DarkGreen),
+    input: Style::new(Color::White, Color::DarkBlue),
     shadow: Style::new(Color::Grey, Color::Black),
 };
 
@@ -54,6 +56,7 @@ pub const TERMINAL_NATIVE: Theme = Theme {
     dialog_border: Style::new(Color::Reset, Color::Reset).with(attr::REVERSE),
     dialog_button: Style::new(Color::Reset, Color::Reset),
     dialog_button_focus: Style::new(Color::Reset, Color::Reset).with(attr::BOLD | attr::UNDERLINE),
+    input: Style::new(Color::Reset, Color::Reset),
     shadow: Style::new(Color::Reset, Color::Reset).with(attr::DIM),
 };
 

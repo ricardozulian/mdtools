@@ -48,16 +48,16 @@ impl History {
     pub fn record(&mut self, edit: Edit, cursor_before: usize, cursor_after: usize) {
         self.redo.clear();
         let kind = classify(&edit);
-        if self.open && kind == self.last_kind {
-            if let Some(last) = self.undo.last_mut() {
-                if try_merge(last.edits.last_mut().unwrap(), &edit, kind) {
-                    last.cursor_after = cursor_after;
-                    if kind == Kind::Insert && edit.inserted.chars().all(char::is_whitespace) {
-                        self.open = false; // word boundary: next char starts a new group
-                    }
-                    return;
-                }
+        if self.open
+            && kind == self.last_kind
+            && let Some(last) = self.undo.last_mut()
+            && try_merge(last.edits.last_mut().unwrap(), &edit, kind)
+        {
+            last.cursor_after = cursor_after;
+            if kind == Kind::Insert && edit.inserted.chars().all(char::is_whitespace) {
+                self.open = false; // word boundary: next char starts a new group
             }
+            return;
         }
         let opens = match kind {
             Kind::Insert => !edit.inserted.chars().all(char::is_whitespace),

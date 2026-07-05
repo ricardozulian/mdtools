@@ -1,0 +1,223 @@
+use crate::term::screen::Screen;
+use crate::theme::Theme;
+
+/// Everything a menu item can ask the application to do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Command {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    Exit,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    ToggleView,
+    ThemeToggle,
+    About,
+}
+
+pub enum MenuItem {
+    Sep,
+    Item { label: &'static str, hotkey: char, shortcut: &'static str, cmd: Command },
+}
+
+pub struct MenuDef {
+    pub title: &'static str,
+    pub hotkey: char,
+    pub items: &'static [MenuItem],
+}
+
+pub const MENUS: &[MenuDef] = &[
+    MenuDef {
+        title: "File",
+        hotkey: 'f',
+        items: &[
+            MenuItem::Item { label: "New", hotkey: 'n', shortcut: "", cmd: Command::New },
+            MenuItem::Item { label: "Open...", hotkey: 'o', shortcut: "", cmd: Command::Open },
+            MenuItem::Item { label: "Save", hotkey: 's', shortcut: "Ctrl+S", cmd: Command::Save },
+            MenuItem::Item { label: "Save As...", hotkey: 'a', shortcut: "", cmd: Command::SaveAs },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Exit", hotkey: 'x', shortcut: "Ctrl+Q", cmd: Command::Exit },
+        ],
+    },
+    MenuDef {
+        title: "Edit",
+        hotkey: 'e',
+        items: &[
+            MenuItem::Item { label: "Undo", hotkey: 'u', shortcut: "Ctrl+Z", cmd: Command::Undo },
+            MenuItem::Item { label: "Redo", hotkey: 'r', shortcut: "Ctrl+Y", cmd: Command::Redo },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Cut", hotkey: 't', shortcut: "Ctrl+X", cmd: Command::Cut },
+            MenuItem::Item { label: "Copy", hotkey: 'c', shortcut: "Ctrl+C", cmd: Command::Copy },
+            MenuItem::Item { label: "Paste", hotkey: 'p', shortcut: "Ctrl+V", cmd: Command::Paste },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Select All", hotkey: 'l', shortcut: "Ctrl+A", cmd: Command::SelectAll },
+        ],
+    },
+    MenuDef {
+        title: "View",
+        hotkey: 'v',
+        items: &[
+            MenuItem::Item { label: "Switch View", hotkey: 's', shortcut: "Ctrl+W", cmd: Command::ToggleView },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Theme", hotkey: 't', shortcut: "", cmd: Command::ThemeToggle },
+        ],
+    },
+    MenuDef {
+        title: "Help",
+        hotkey: 'h',
+        items: &[MenuItem::Item { label: "About", hotkey: 'a', shortcut: "", cmd: Command::About }],
+    },
+];
+
+/// Column where each menu title starts on the bar.
+pub fn title_col(index: usize) -> u16 {
+    let mut x = 2u16;
+    for def in MENUS.iter().take(index) {
+        x += def.title.len() as u16 + 2;
+    }
+    x
+}
+
+pub fn menu_by_hotkey(c: char) -> Option<usize> {
+    MENUS.iter().position(|m| m.hotkey == c.to_ascii_lowercase())
+}
+
+/// Open-menu navigation state (the menu bar with one dropdown showing).
+pub struct MenuState {
+    pub open: usize,
+    pub sel: usize,
+}
+
+impl MenuState {
+    pub fn new(open: usize) -> Self {
+        let mut s = MenuState { open, sel: 0 };
+        s.sel = s.next_selectable(0, 1);
+        s
+    }
+
+    fn items(&self) -> &'static [MenuItem] {
+        MENUS[self.open].items
+    }
+
+    fn next_selectable(&self, from: usize, dir: isize) -> usize {
+        let n = self.items().len();
+        let mut i = from;
+        for _ in 0..n {
+            if matches!(self.items()[i], MenuItem::Item { .. }) {
+                return i;
+            }
+            i = (i as isize + dir).rem_euclid(n as isize) as usize;
+        }
+        0
+    }
+
+    pub fn move_sel(&mut self, dir: isize) {
+        let n = self.items().len() as isize;
+        let next = (self.sel as isize + dir).rem_euclid(n) as usize;
+        self.sel = self.next_selectable(next, dir);
+    }
+
+    pub fn switch_menu(&mut self, dir: isize) {
+        let n = MENUS.len() as isize;
+        *self = MenuState::new(((self.open as isize + dir).rem_euclid(n)) as usize);
+    }
+
+    pub fn selected_cmd(&self) -> Option<Command> {
+        match self.items()[self.sel] {
+            MenuItem::Item { cmd, .. } => Some(cmd),
+            MenuItem::Sep => None,
+        }
+    }
+
+    pub fn cmd_by_hotkey(&self, c: char) -> Option<Command> {
+        let c = c.to_ascii_lowercase();
+        self.items().iter().find_map(|it| match it {
+            MenuItem::Item { hotkey, cmd, .. } if *hotkey == c => Some(*cmd),
+            _ => None,
+        })
+    }
+}
+
+/// Paint the open dropdown; the menu bar itself is drawn by chrome.
+pub fn draw_dropdown(screen: &mut Screen, theme: &Theme, state: &MenuState, theme_name: &str) {
+    let items = state.items();
+    // dynamic label: the theme item shows the current theme
+    let label_of = |it: &MenuItem| -> Option<(String, char, &'static str)> {
+        match it {
+            MenuItem::Sep => None,
+            MenuItem::Item { label, hotkey, shortcut, cmd } => {
+                let text = if *cmd == Command::ThemeToggle {
+                    format!("Theme: {theme_name}")
+                } else {
+                    (*label).to_string()
+                };
+                Some((text, *hotkey, shortcut))
+            }
+        }
+    };
+
+    let mut width = 0usize;
+    for it in items {
+        if let Some((text, _, shortcut)) = label_of(it) {
+            let len = text.chars().count() + if shortcut.is_empty() { 0 } else { shortcut.len() + 2 };
+            width = width.max(len);
+        }
+    }
+    let inner = width + 2; // one space padding each side
+    let x0 = title_col(state.open).saturating_sub(1);
+    let y0 = 1u16;
+
+    // frame
+    let top = format!("┌{}┐", "─".repeat(inner));
+    let bottom = format!("└{}┘", "─".repeat(inner));
+    screen.print(x0, y0, &top, theme.dialog_border);
+    for (i, it) in items.iter().enumerate() {
+        let y = y0 + 1 + i as u16;
+        match label_of(it) {
+            None => {
+                screen.print(x0, y, &format!("├{}┤", "─".repeat(inner)), theme.dialog_border);
+            }
+            Some((text, hotkey, shortcut)) => {
+                let selected = i == state.sel;
+                let (body, hot) = if selected {
+                    (theme.menu_sel, theme.menu_sel_hotkey)
+                } else {
+                    (theme.dialog, theme.menubar_hotkey)
+                };
+                screen.print(x0, y, "│", theme.dialog_border);
+                screen.fill(x0 + 1, y, x0 + 1 + inner as u16, " ", body);
+                // label with highlighted hotkey letter
+                let mut x = x0 + 2;
+                let mut hot_done = false;
+                for ch in text.chars() {
+                    let style = if !hot_done && ch.to_ascii_lowercase() == hotkey {
+                        hot_done = true;
+                        hot
+                    } else {
+                        body
+                    };
+                    x = screen.print(x, y, &ch.to_string(), style);
+                }
+                if !shortcut.is_empty() {
+                    let sx = x0 + 1 + inner as u16 - 1 - shortcut.len() as u16;
+                    screen.print(sx, y, shortcut, body);
+                }
+                screen.print(x0 + 1 + inner as u16, y, "│", theme.dialog_border);
+            }
+        }
+        screen.shade(x0 + 2 + inner as u16, y, theme.shadow);
+        screen.shade(x0 + 3 + inner as u16, y, theme.shadow);
+    }
+    let by = y0 + 1 + items.len() as u16;
+    screen.print(x0, by, &bottom, theme.dialog_border);
+    screen.shade(x0 + 2 + inner as u16, by, theme.shadow);
+    screen.shade(x0 + 3 + inner as u16, by, theme.shadow);
+    for x in x0 + 2..x0 + 4 + inner as u16 {
+        screen.shade(x, by + 1, theme.shadow);
+    }
+}
