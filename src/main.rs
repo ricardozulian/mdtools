@@ -1,3 +1,97 @@
-fn main() {
-    println!("Hello, world!");
+mod app;
+mod buffer;
+mod history;
+mod term;
+mod theme;
+mod ui;
+
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crossterm::event::{
+    self, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
+use crossterm::{cursor, execute, terminal};
+
+use app::App;
+use term::input::{self, Action};
+use term::screen::Screen;
+
+fn restore_terminal(kbd_enhanced: bool) {
+    let mut out = io::stdout();
+    if kbd_enhanced {
+        let _ = execute!(out, PopKeyboardEnhancementFlags);
+    }
+    let _ = execute!(out, terminal::LeaveAlternateScreen, cursor::Show);
+    let _ = terminal::disable_raw_mode();
+    let _ = out.flush();
+}
+
+/// RAII terminal setup; the panic hook guarantees restoration even on crash.
+struct TerminalGuard {
+    kbd_enhanced: bool,
+}
+
+impl TerminalGuard {
+    fn init() -> io::Result<Self> {
+        let mut out = io::stdout();
+        terminal::enable_raw_mode()?;
+        execute!(out, terminal::EnterAlternateScreen)?;
+        let kbd_enhanced = !cfg!(windows)
+            && terminal::supports_keyboard_enhancement().unwrap_or(false)
+            && execute!(
+                out,
+                PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+            )
+            .is_ok();
+        let default_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            restore_terminal(kbd_enhanced);
+            default_hook(info);
+        }));
+        Ok(TerminalGuard { kbd_enhanced })
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        restore_terminal(self.kbd_enhanced);
+    }
+}
+
+fn main() -> io::Result<()> {
+    let path = std::env::args_os().nth(1).map(PathBuf::from);
+    let mut app = match App::new(path) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("mdperfect: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let _guard = TerminalGuard::init()?;
+    let (w, h) = terminal::size()?;
+    let mut screen = Screen::new(w, h);
+    let mut out = io::stdout();
+
+    loop {
+        app.draw(&mut screen);
+        screen.flush(&mut out)?;
+
+        // block for the first event, then drain the queue (fast paste, key repeat)
+        let mut pending = vec![event::read()?];
+        while event::poll(Duration::ZERO)? {
+            pending.push(event::read()?);
+        }
+        for ev in &pending {
+            match input::translate(ev) {
+                Action::Resize(nw, nh) => screen.resize(nw, nh),
+                action => app.handle(action),
+            }
+            if app.want_quit {
+                return Ok(());
+            }
+        }
+    }
 }

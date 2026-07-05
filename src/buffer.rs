@@ -1,0 +1,208 @@
+use std::ops::Range;
+
+use unicode_segmentation::UnicodeSegmentation;
+
+/// A single reversible mutation of the buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub start: usize,
+    pub removed: String,
+    pub inserted: String,
+}
+
+/// The document: one contiguous UTF-8 string (LF line endings only)
+/// plus a line index. Byte offsets are the universal position type;
+/// every view derives its own coordinates from them.
+pub struct TextBuffer {
+    text: String,
+    line_starts: Vec<usize>,
+    version: u64,
+}
+
+impl TextBuffer {
+    pub fn new() -> Self {
+        Self::from_string(String::new())
+    }
+
+    pub fn from_string(text: String) -> Self {
+        debug_assert!(!text.contains('\r'), "buffer text must be LF-normalized");
+        let mut b = TextBuffer { text, line_starts: Vec::new(), version: 0 };
+        b.rebuild_lines();
+        b
+    }
+
+    fn rebuild_lines(&mut self) {
+        self.line_starts.clear();
+        self.line_starts.push(0);
+        for (i, byte) in self.text.bytes().enumerate() {
+            if byte == b'\n' {
+                self.line_starts.push(i + 1);
+            }
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    pub fn line_count(&self) -> usize {
+        self.line_starts.len()
+    }
+
+    pub fn line_start(&self, line: usize) -> usize {
+        self.line_starts[line]
+    }
+
+    /// Content range of `line`, excluding the trailing newline.
+    pub fn line_range(&self, line: usize) -> Range<usize> {
+        let start = self.line_starts[line];
+        let end = if line + 1 < self.line_starts.len() {
+            self.line_starts[line + 1] - 1
+        } else {
+            self.text.len()
+        };
+        start..end
+    }
+
+    pub fn line(&self, line: usize) -> &str {
+        &self.text[self.line_range(line)]
+    }
+
+    /// Index of the line containing byte `offset` (offset == len maps to the last line).
+    pub fn line_of(&self, offset: usize) -> usize {
+        match self.line_starts.binary_search(&offset) {
+            Ok(i) => i,
+            Err(i) => i - 1,
+        }
+    }
+
+    /// The single mutation choke point: everything that changes the text
+    /// (typing, paste, undo, replace-all) goes through here.
+    pub fn replace(&mut self, range: Range<usize>, text: &str) -> Edit {
+        debug_assert!(self.text.is_char_boundary(range.start));
+        debug_assert!(self.text.is_char_boundary(range.end));
+        let removed = self.text[range.clone()].to_string();
+        self.text.replace_range(range.clone(), text);
+        self.version += 1;
+        self.rebuild_lines();
+        Edit { start: range.start, removed, inserted: text.to_string() }
+    }
+
+    pub fn prev_grapheme(&self, offset: usize) -> usize {
+        self.text[..offset]
+            .grapheme_indices(true)
+            .next_back()
+            .map(|(i, _)| i)
+            .unwrap_or(0)
+    }
+
+    pub fn next_grapheme(&self, offset: usize) -> usize {
+        self.text[offset..]
+            .graphemes(true)
+            .next()
+            .map(|g| offset + g.len())
+            .unwrap_or(self.text.len())
+    }
+
+    /// Start of the previous word (or preceding punctuation group).
+    /// Scans at most the current and previous line.
+    pub fn prev_word(&self, offset: usize) -> usize {
+        let line = self.line_of(offset);
+        let base = if offset == self.line_starts[line] && line > 0 {
+            self.line_starts[line - 1]
+        } else {
+            self.line_starts[line]
+        };
+        self.text[base..offset]
+            .split_word_bound_indices()
+            .rev()
+            .find(|(_, w)| !w.trim().is_empty())
+            .map(|(i, _)| base + i)
+            .unwrap_or(base)
+    }
+
+    /// Start of the next word. Scans at most through the end of the next line.
+    pub fn next_word(&self, offset: usize) -> usize {
+        let line = self.line_of(offset);
+        let limit = if line + 2 < self.line_starts.len() {
+            self.line_starts[line + 2] - 1
+        } else {
+            self.text.len()
+        };
+        let mut words = self.text[offset..limit]
+            .split_word_bound_indices()
+            .filter(|(_, w)| !w.trim().is_empty());
+        match words.next() {
+            Some((i, _)) if i > 0 => offset + i,
+            Some(_) => match words.next() {
+                Some((j, _)) => offset + j,
+                None => limit,
+            },
+            None => limit,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_index_tracks_edits() {
+        let mut b = TextBuffer::from_string("ab\ncd\n".into());
+        assert_eq!(b.line_count(), 3); // "ab", "cd", ""
+        assert_eq!(b.line(0), "ab");
+        assert_eq!(b.line(1), "cd");
+        assert_eq!(b.line(2), "");
+        b.replace(2..2, "X");
+        assert_eq!(b.line(0), "abX");
+        assert_eq!(b.line_start(1), 4);
+    }
+
+    #[test]
+    fn line_of_boundaries() {
+        let b = TextBuffer::from_string("ab\ncd".into());
+        assert_eq!(b.line_of(0), 0);
+        assert_eq!(b.line_of(2), 0); // on the newline itself
+        assert_eq!(b.line_of(3), 1);
+        assert_eq!(b.line_of(5), 1); // end of buffer
+    }
+
+    #[test]
+    fn replace_returns_reversible_edit() {
+        let mut b = TextBuffer::from_string("hello world".into());
+        let e = b.replace(0..5, "goodbye");
+        assert_eq!(e, Edit { start: 0, removed: "hello".into(), inserted: "goodbye".into() });
+        assert_eq!(b.text(), "goodbye world");
+    }
+
+    #[test]
+    fn grapheme_motion_handles_multibyte() {
+        let b = TextBuffer::from_string("aé🎉b".into());
+        let mut off = b.len();
+        off = b.prev_grapheme(off); // b
+        off = b.prev_grapheme(off); // 🎉
+        assert_eq!(&b.text()[off..b.next_grapheme(off)], "🎉");
+        assert_eq!(b.prev_grapheme(0), 0);
+        assert_eq!(b.next_grapheme(b.len()), b.len());
+    }
+
+    #[test]
+    fn word_motion() {
+        let b = TextBuffer::from_string("foo bar_baz  qux\nnext".into());
+        assert_eq!(b.next_word(0), 4); // foo| -> |bar_baz
+        assert_eq!(b.next_word(4), 13); // -> |qux
+        assert_eq!(b.next_word(13), 17); // -> |next (across newline)
+        assert_eq!(b.prev_word(17), 13);
+        assert_eq!(b.prev_word(5), 4); // mid-word -> word start
+        assert_eq!(b.prev_word(0), 0);
+    }
+}
