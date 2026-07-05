@@ -1,0 +1,26 @@
+[package]
+name = "mdperfect"
+version = "0.1.0"
+edition = "2024"
+description = "A DOS-style dual-view Markdown editor for the terminal"
+license = "MIT"
+
+[dependencies]
+arboard = { version = "3.6.1", default-features = false, features = ["windows-sys", "core-graphics"] }
+crossterm = "0.29.0"
+dirs = "6.0.0"
+pulldown-cmark = { version = "0.13.4", default-features = false }
+serde = { version = "1.0.228", features = ["derive"] }
+toml = "1.1.2"
+unicode-segmentation = "1.13.3"
+unicode-width = "0.2.2"
+
+[dev-dependencies]
+insta = "1.48.0"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
