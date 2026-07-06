@@ -69,7 +69,7 @@ pub const DOS_BLUE: Theme = Theme {
         heading3: Style::new(Color::Cyan, Color::DarkBlue).with(attr::BOLD),
         bold: Style::new(Color::White, Color::DarkBlue).with(attr::BOLD),
         // distinct color: conhost and some fonts cannot render italics
-        italic: Style::new(Color::Green, Color::DarkBlue).with(attr::ITALIC),
+        italic: Style::new(Color::Magenta, Color::DarkBlue).with(attr::ITALIC),
         strike: Style::new(Color::DarkGrey, Color::DarkBlue).with(attr::STRIKE),
         code: Style::new(Color::Yellow, Color::DarkBlue),
         code_block: Style::new(Color::Yellow, Color::DarkBlue),
@@ -108,7 +108,7 @@ pub const TERMINAL_NATIVE: Theme = Theme {
         heading3: Style::new(Color::Cyan, Color::Reset).with(attr::BOLD),
         bold: Style::new(Color::Reset, Color::Reset).with(attr::BOLD),
         // distinct color: not every terminal/font renders italics
-        italic: Style::new(Color::Green, Color::Reset).with(attr::ITALIC),
+        italic: Style::new(Color::Magenta, Color::Reset).with(attr::ITALIC),
         strike: Style::new(Color::Reset, Color::Reset).with(attr::STRIKE),
         code: Style::new(Color::Yellow, Color::Reset),
         code_block: Style::new(Color::Yellow, Color::Reset),
