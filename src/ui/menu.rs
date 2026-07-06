@@ -80,7 +80,7 @@ pub const MENUS: &[MenuDef] = &[
             MenuItem::Sep,
             MenuItem::Item { label: "Find...", hotkey: 'f', shortcut: "Ctrl+F", cmd: Command::Find },
             MenuItem::Item { label: "Replace...", hotkey: 'e', shortcut: "Ctrl+R", cmd: Command::Replace },
-            MenuItem::Item { label: "Find Next", hotkey: 'n', shortcut: "F3", cmd: Command::FindNext },
+            MenuItem::Item { label: "Repeat Last Find", hotkey: 'n', shortcut: "F3", cmd: Command::FindNext },
         ],
     },
     MenuDef {

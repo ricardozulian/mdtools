@@ -118,6 +118,7 @@ fn translate_key(k: &KeyEvent) -> Action {
             'w' => Action::ToggleView,
             'f' => Action::Find,
             'r' => Action::ReplaceDlg,
+            'l' => Action::FindNext, // Borland/WordStar "search again"
             'b' => Action::Bold,
             _ => Action::None,
         },

@@ -73,7 +73,8 @@ are edited in markup view (the status bar reminds you).
 | `Ctrl+X/C/V` (also `Shift+Del`, `Ctrl+Ins`, `Shift+Ins`) | Cut / Copy / Paste |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `Ctrl+B` | Bold (more styles in the Format menu) |
-| `Ctrl+F`, `Ctrl+R`, `F3` | Find, Replace, Find next |
+| `Ctrl+F`, `Ctrl+R` | Find, Replace |
+| `F3` (DOS Edit) or `Ctrl+L` (Borland/WordStar) | Repeat last find |
 | `Ctrl+S`, `Ctrl+Q` | Save, Quit |
 | `Esc` | Close menu/dialog, clear selection |
 

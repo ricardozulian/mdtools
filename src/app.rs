@@ -60,6 +60,7 @@ pub struct App {
     formatted: Formatted,
     clipboard: Clipboard,
     pub last_search: Option<(String, bool)>,
+    last_replace: String,
     /// False right after wheel scrolling so the viewport doesn't snap
     /// back to the caret on the next draw.
     follow_cursor: bool,
@@ -104,6 +105,7 @@ impl App {
             formatted: Formatted::new(),
             clipboard: Clipboard::new(),
             last_search: None,
+            last_replace: String::new(),
             follow_cursor: true,
         })
     }
@@ -468,6 +470,24 @@ impl App {
 
     // ------------------------------------------------------------ find/replace
 
+    /// A Find/Replace dialog seeded with the current selection (when it is
+    /// a short single line) or the remembered query/replacement/case.
+    fn find_dialog_prefilled(&mut self, with_replace: bool) -> FindDialog {
+        let sel_text = self
+            .sel_range()
+            .map(|s| self.buffer.text()[s].to_string())
+            .filter(|t| !t.is_empty() && !t.contains('\n') && t.chars().count() <= 100);
+        let remembered_case = self.last_search.as_ref().map(|(_, c)| *c).unwrap_or(false);
+        let (query, case) = match sel_text {
+            Some(t) => (t, remembered_case),
+            None => self.last_search.clone().unwrap_or_default(),
+        };
+        let mut dlg = FindDialog::new(with_replace, &query);
+        dlg.match_case = case;
+        dlg.replace = dialogs::TextInput::new(self.last_replace.clone());
+        dlg
+    }
+
     /// Select the next match after the caret/selection; true when found.
     fn do_find(&mut self, query: &str, match_case: bool) -> bool {
         let from = match self.sel_range() {
@@ -512,6 +532,9 @@ impl App {
             return;
         }
         self.last_search = Some((query.clone(), match_case));
+        if f.with_replace {
+            self.last_replace = replacement.clone();
+        }
         match button {
             0 => {
                 let found = self.do_find(&query, match_case);
@@ -705,6 +728,8 @@ impl App {
                 let button = if f.focus == FindFocus::Buttons { f.button } else { 0 };
                 self.find_activate(f, button);
             }
+            // F3 repeats the search without leaving the dialog
+            Action::FindNext => self.find_activate(f, 0),
             other => {
                 match f.focus {
                     FindFocus::Query => {
@@ -908,16 +933,21 @@ impl App {
             Command::Copy => self.do_copy(),
             Command::Paste => self.do_paste(),
             Command::Find => {
-                self.focus = Focus::Dialog(Dialog::Find(FindDialog::new(false, "")));
+                let dlg = self.find_dialog_prefilled(false);
+                self.focus = Focus::Dialog(Dialog::Find(dlg));
             }
             Command::Replace => {
-                self.focus = Focus::Dialog(Dialog::Find(FindDialog::new(true, "")));
+                let dlg = self.find_dialog_prefilled(true);
+                self.focus = Focus::Dialog(Dialog::Find(dlg));
             }
             Command::FindNext => match self.last_search.clone() {
                 Some((query, case)) => {
                     self.do_find(&query, case);
                 }
-                None => self.focus = Focus::Dialog(Dialog::Find(FindDialog::new(false, ""))),
+                None => {
+                    let dlg = self.find_dialog_prefilled(false);
+                    self.focus = Focus::Dialog(Dialog::Find(dlg));
+                }
             },
             Command::ToggleView => {
                 if is_yaml_path(self.path.as_deref()) {
@@ -2156,6 +2186,50 @@ mod tests {
         assert_eq!(a.sel_range(), Some(11..16));
         a.handle(Action::FindNext); // wraps
         assert_eq!(a.sel_range(), Some(0..5));
+    }
+
+    #[test]
+    fn find_text_persists_and_prefills_dialog() {
+        let mut a = app_with("alpha beta alpha\n");
+        a.execute(Command::Find);
+        for c in "beta".chars() {
+            a.handle(Action::Insert(c));
+        }
+        a.handle(Action::Enter); // finds, closes
+        assert_eq!(a.sel_range(), Some(6..10));
+        a.handle(Action::Escape); // clear selection so it can't prefill
+        a.execute(Command::Find);
+        match &a.focus {
+            Focus::Dialog(Dialog::Find(f)) => assert_eq!(f.query.value, "beta"),
+            _ => panic!("expected find dialog"),
+        }
+        a.handle(Action::Escape);
+        // selection takes precedence over the remembered query
+        a.anchor = Some(0);
+        a.cursor = 5;
+        a.execute(Command::Find);
+        match &a.focus {
+            Focus::Dialog(Dialog::Find(f)) => assert_eq!(f.query.value, "alpha"),
+            _ => panic!("expected find dialog"),
+        }
+    }
+
+    #[test]
+    fn replace_text_persists() {
+        let mut a = app_with("x foo y\n");
+        let mut f = FindDialog::new(true, "foo");
+        f.replace = dialogs::TextInput::new("bar");
+        a.find_activate(f, 2); // Replace All remembers both fields
+        a.handle(Action::Escape);
+        a.execute(Command::Replace);
+        match &a.focus {
+            Focus::Dialog(Dialog::Find(f)) => {
+                assert_eq!(f.query.value, "foo");
+                assert_eq!(f.replace.value, "bar");
+                assert!(f.with_replace);
+            }
+            _ => panic!("expected replace dialog"),
+        }
     }
 
     #[test]
