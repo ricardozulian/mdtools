@@ -383,15 +383,36 @@ impl App {
                 out.push_str(&l.display_marker());
             }
             if let BlockKind::Table { head, rows, .. } = &b.kind {
-                let cell_text = |cell: &[crate::md::parse::Span]| -> String {
-                    cell.iter().map(|s| s.display(src)).collect()
+                // only the selected portion of each cell; unselected cells
+                // and rows drop out entirely — copy what you see selected
+                let cell_in_sel = |cell: &[crate::md::parse::Span]| -> String {
+                    let mut text = String::new();
+                    for span in cell {
+                        match &span.text {
+                            SpanText::Verbatim => {
+                                let s0 = span.range.start.max(sel.start);
+                                let e0 = span.range.end.min(sel.end);
+                                if s0 < e0 {
+                                    text.push_str(&src[s0..e0]);
+                                }
+                            }
+                            SpanText::Synthetic(t) => {
+                                if sel.contains(&span.range.start) {
+                                    text.push_str(t);
+                                }
+                            }
+                            SpanText::LineBreak => {}
+                        }
+                    }
+                    text
                 };
                 let mut lines: Vec<String> = Vec::new();
-                if !head.is_empty() {
-                    lines.push(head.iter().map(|c| cell_text(c)).collect::<Vec<_>>().join("\t"));
-                }
-                for row in rows {
-                    lines.push(row.iter().map(|c| cell_text(c)).collect::<Vec<_>>().join("\t"));
+                for row in std::iter::once(head).chain(rows.iter()) {
+                    let cells: Vec<String> =
+                        row.iter().map(|c| cell_in_sel(c)).filter(|c| !c.is_empty()).collect();
+                    if !cells.is_empty() {
+                        lines.push(cells.join("\t"));
+                    }
                 }
                 out.push_str(&lines.join("\n"));
                 continue;
@@ -688,9 +709,11 @@ impl App {
             }
             Action::Enter => {
                 // insert and stay open so runs of line art are easy to draw
-                let ch = b.selected();
-                let at = self.cursor;
-                self.apply_edit(at..at, ch);
+                if !self.fmt_edit_blocked() {
+                    let ch = b.selected();
+                    let at = self.cursor;
+                    self.apply_edit(at..at, ch);
+                }
                 self.focus = Focus::Dialog(Dialog::BoxChars(b));
             }
             _ => self.focus = Focus::Dialog(Dialog::BoxChars(b)),
@@ -974,7 +997,11 @@ impl App {
             Command::Strike => self.toggle_inline("~~"),
             Command::InlineCode => self.toggle_inline("`"),
             Command::Heading(level) => self.set_heading(level),
-            Command::InsertTable => self.focus = Focus::Dialog(Dialog::Table(TableDialog::new())),
+            Command::InsertTable => {
+                if !self.fmt_edit_blocked() {
+                    self.focus = Focus::Dialog(Dialog::Table(TableDialog::new()));
+                }
+            }
             Command::InsertRule => self.insert_paragraph("---", 0),
             Command::InsertLink => self.insert_link(),
             Command::InsertCodeBlock => self.insert_paragraph("```\n\n```", 4),
@@ -1188,6 +1215,9 @@ impl App {
     /// Insert `snippet` as its own paragraph after the current line,
     /// then move the caret `cursor_back` bytes to land inside it.
     fn insert_paragraph(&mut self, snippet: &str, cursor_back: usize) {
+        if self.fmt_edit_blocked() {
+            return;
+        }
         let line = self.buffer.line_of(self.cursor);
         let at = self.buffer.line_range(line).end;
         self.history.break_group();
@@ -1227,6 +1257,9 @@ impl App {
             self.set_status("Select indented lines first (2 spaces per level)");
             return;
         };
+        if self.fmt_edit_blocked() {
+            return;
+        }
         let first = self.buffer.line_of(sel.start);
         let last = self.buffer.line_of(sel.end.saturating_sub(1).max(sel.start));
         let start = self.buffer.line_start(first);
@@ -2596,6 +2629,46 @@ mod tests {
         assert!(matches!(a.focus, Focus::Dialog(Dialog::BoxChars(_))), "stays open");
         a.handle(Action::Escape);
         assert!(matches!(a.focus, Focus::Editor));
+    }
+
+    #[test]
+    fn insert_commands_respect_readonly_table_in_formatted_view() {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut a = fmt_app(src);
+        a.cursor = 2; // inside header cell "a"
+        a.execute(Command::InsertRule);
+        assert_eq!(a.buffer.text(), src, "rule must not split a table");
+        a.execute(Command::InsertCodeBlock);
+        assert_eq!(a.buffer.text(), src);
+        a.execute(Command::TreeTemplate);
+        assert_eq!(a.buffer.text(), src);
+        a.execute(Command::InsertTable);
+        assert!(matches!(a.focus, Focus::Editor), "table dialog refuses to open");
+        assert_eq!(a.buffer.text(), src);
+        // box chars: dialog opens (harmless) but Enter must not edit
+        a.execute(Command::BoxChars);
+        a.handle(Action::Enter);
+        assert_eq!(a.buffer.text(), src);
+        // selection-to-tree over table content
+        a.handle(Action::Escape);
+        a.anchor = Some(2);
+        a.cursor = 6;
+        a.execute(Command::SelectionToTree);
+        assert_eq!(a.buffer.text(), src);
+    }
+
+    #[test]
+    fn partial_table_selection_copies_only_selected_cells() {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut a = fmt_app(src);
+        let one = src.rfind('1').unwrap();
+        let two = src.rfind('2').unwrap();
+        // one cell
+        assert_eq!(a.formatted_clean_text(&(one..one + 1)), "1");
+        // one body row (both cells)
+        assert_eq!(a.formatted_clean_text(&(one..two + 1)), "1\t2");
+        // everything
+        assert_eq!(a.formatted_clean_text(&(0..src.len())), "a\tb\n1\t2");
     }
 
     #[test]
