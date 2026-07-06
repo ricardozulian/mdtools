@@ -272,6 +272,7 @@ impl App {
             Action::ReplaceDlg => self.execute(Command::Replace),
             Action::FindNext => self.execute(Command::FindNext),
             Action::Bold => self.execute(Command::Bold),
+            Action::Italic => self.execute(Command::Italic),
             Action::ToggleView => self.execute(Command::ToggleView),
             Action::Click { x, y, select } => self.editor_click(x, y, select),
             Action::Drag { x, y } => self.editor_drag(x, y),

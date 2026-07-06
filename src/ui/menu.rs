@@ -111,7 +111,7 @@ pub const MENUS: &[MenuDef] = &[
         hotkey: 't',
         items: &[
             MenuItem::Item { label: "Bold", hotkey: 'b', shortcut: "Ctrl+B", cmd: Command::Bold },
-            MenuItem::Item { label: "Italic", hotkey: 'i', shortcut: "", cmd: Command::Italic },
+            MenuItem::Item { label: "Italic", hotkey: 'i', shortcut: "Ctrl+I", cmd: Command::Italic },
             MenuItem::Item { label: "Bold + Italic", hotkey: 'd', shortcut: "", cmd: Command::BoldItalic },
             MenuItem::Item { label: "Strikethrough", hotkey: 's', shortcut: "", cmd: Command::Strike },
             MenuItem::Item { label: "Code", hotkey: 'c', shortcut: "", cmd: Command::InlineCode },

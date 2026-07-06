@@ -44,6 +44,7 @@ pub enum Action {
     ReplaceDlg,
     FindNext,
     Bold,
+    Italic,
     /// Left button press; select extends the selection (Shift+click)
     Click { x: u16, y: u16, select: bool },
     Drag { x: u16, y: u16 },
@@ -99,6 +100,10 @@ fn translate_key(k: &KeyEvent) -> Action {
         KeyCode::PageUp => motion(Motion::PageUp, Motion::PageUp),
         KeyCode::PageDown => motion(Motion::PageDown, Motion::PageDown),
         KeyCode::Enter => Action::Enter,
+        // Ctrl+I and Tab share a byte on legacy terminals; when the
+        // terminal reports the modifier (Windows console, kitty protocol)
+        // treat it as italic
+        KeyCode::Tab if ctrl => Action::Italic,
         KeyCode::Tab => Action::Tab,
         KeyCode::Backspace => Action::Backspace,
         KeyCode::Delete if shift => Action::Cut, // DOS classic
@@ -120,6 +125,7 @@ fn translate_key(k: &KeyEvent) -> Action {
             'r' => Action::ReplaceDlg,
             'l' => Action::FindNext, // Borland/WordStar "search again"
             'b' => Action::Bold,
+            'i' => Action::Italic,
             _ => Action::None,
         },
         KeyCode::Char(c) => Action::Insert(c),

@@ -188,6 +188,9 @@ fn seg_style(theme: &Theme, block: Option<&Block>, fl: u8, source: &SourceMap) -
     }
     if fl & flags::ITALIC != 0 {
         style.attrs |= theme.md.italic.attrs;
+        if style.fg == theme.text.fg {
+            style.fg = theme.md.italic.fg;
+        }
     }
     if fl & flags::STRIKE != 0 {
         style.attrs |= theme.md.strike.attrs;
