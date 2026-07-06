@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::buffer::TextBuffer;
 use crate::md::layout::{self, Layout, SourceMap};
-use crate::md::parse::{self, flags, Block, BlockKind};
+use crate::md::parse::{self, Block, BlockKind, flags};
 use crate::term::screen::{Screen, Style};
 use crate::theme::Theme;
 
@@ -23,7 +23,10 @@ impl Formatted {
     pub fn new() -> Self {
         Formatted {
             blocks: Vec::new(),
-            layout: Layout { lines: Vec::new(), width: 0 },
+            layout: Layout {
+                lines: Vec::new(),
+                width: 0,
+            },
             version: u64::MAX,
             scroll: 0,
         }
@@ -115,7 +118,9 @@ impl Formatted {
         for r in 0..rows {
             let y = y0 + r as u16;
             screen.fill(0, y, w, " ", theme.text);
-            let Some(line) = self.layout.lines.get(self.scroll + r) else { continue };
+            let Some(line) = self.layout.lines.get(self.scroll + r) else {
+                continue;
+            };
             let block = self.blocks.get(line.block);
             for seg in &line.segments {
                 let style = seg_style(theme, block, seg.flags, &seg.source);
@@ -123,11 +128,16 @@ impl Formatted {
                     (SourceMap::Linear(range), Some(s)) if ranges_touch(range, s) => {
                         // per-grapheme selection styling
                         let mut col = seg.col;
-                        for ((si, sg), dg) in
-                            src[range.clone()].grapheme_indices(true).zip(seg.text.graphemes(true))
+                        for ((si, sg), dg) in src[range.clone()]
+                            .grapheme_indices(true)
+                            .zip(seg.text.graphemes(true))
                         {
                             let off = range.start + si;
-                            let gs = if s.contains(&off) { theme.selection } else { style };
+                            let gs = if s.contains(&off) {
+                                theme.selection
+                            } else {
+                                style
+                            };
                             screen.put(col, y, dg, gs);
                             col += dg.width().max(1) as u16;
                             let _ = sg;
@@ -175,10 +185,18 @@ fn seg_style(theme: &Theme, block: Option<&Block>, fl: u8, source: &SourceMap) -
         }
     }
     if fl & flags::CODE != 0 {
-        style = Style { fg: theme.md.code.fg, bg: theme.md.code.bg, attrs: style.attrs | theme.md.code.attrs };
+        style = Style {
+            fg: theme.md.code.fg,
+            bg: theme.md.code.bg,
+            attrs: style.attrs | theme.md.code.attrs,
+        };
     }
     if fl & flags::LINK != 0 {
-        style = Style { fg: theme.md.link.fg, bg: theme.md.link.bg, attrs: style.attrs | theme.md.link.attrs };
+        style = Style {
+            fg: theme.md.link.fg,
+            bg: theme.md.link.bg,
+            attrs: style.attrs | theme.md.link.attrs,
+        };
     }
     if fl & flags::BOLD != 0 {
         style.attrs |= theme.md.bold.attrs;
@@ -219,8 +237,14 @@ mod tests {
             seen.push(off);
         }
         // never lands strictly inside the "**" pairs (3 or 6)
-        assert!(!seen.contains(&3), "caret entered opening delimiter: {seen:?}");
-        assert!(!seen.contains(&6), "caret entered closing delimiter: {seen:?}");
+        assert!(
+            !seen.contains(&3),
+            "caret entered opening delimiter: {seen:?}"
+        );
+        assert!(
+            !seen.contains(&6),
+            "caret entered closing delimiter: {seen:?}"
+        );
         // and stepping back reaches 0 again
         for _ in 0..seen.len() {
             off = f.prev_caret(&buffer, off);

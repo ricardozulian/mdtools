@@ -4,9 +4,7 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{
-    Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd,
-};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 pub mod flags {
     pub const BOLD: u8 = 1;
@@ -81,7 +79,11 @@ pub enum BlockKind {
     Paragraph,
     Heading(u8),
     CodeBlock,
-    Table { alignments: Vec<Alignment>, head: Vec<CellSpans>, rows: Vec<Vec<CellSpans>> },
+    Table {
+        alignments: Vec<Alignment>,
+        head: Vec<CellSpans>,
+        rows: Vec<Vec<CellSpans>>,
+    },
     Rule,
     Html,
     Metadata,
@@ -189,7 +191,12 @@ impl<'a> Builder<'a> {
         let item = self.items.last_mut()?;
         let first = item.fresh;
         item.fresh = false;
-        Some(ListCtx { depth, marker: item.marker.clone(), first, task: item.task })
+        Some(ListCtx {
+            depth,
+            marker: item.marker.clone(),
+            first,
+            task: item.task,
+        })
     }
 
     fn start_block(&mut self, kind: BlockKind, start: usize) {
@@ -253,7 +260,11 @@ impl<'a> Builder<'a> {
             Event::Start(tag) => self.start_tag(tag, range),
             Event::End(tag) => self.end_tag(tag, range),
             Event::Text(_) => {
-                self.sink(Span { text: SpanText::Verbatim, flags: self.flags(), range });
+                self.sink(Span {
+                    text: SpanText::Verbatim,
+                    flags: self.flags(),
+                    range,
+                });
             }
             Event::Code(s) => {
                 // range includes the backticks; recover the inner verbatim range
@@ -262,7 +273,11 @@ impl<'a> Builder<'a> {
                     start..start + s.len()
                 });
                 let span = match inner {
-                    Some(r) => Span { text: SpanText::Verbatim, flags: self.flags() | flags::CODE, range: r },
+                    Some(r) => Span {
+                        text: SpanText::Verbatim,
+                        flags: self.flags() | flags::CODE,
+                        range: r,
+                    },
                     None => Span {
                         text: SpanText::Synthetic(s.to_string()),
                         flags: self.flags() | flags::CODE,
@@ -272,16 +287,32 @@ impl<'a> Builder<'a> {
                 self.sink(span);
             }
             Event::Html(_) => {
-                self.sink(Span { text: SpanText::Verbatim, flags: self.flags(), range });
+                self.sink(Span {
+                    text: SpanText::Verbatim,
+                    flags: self.flags(),
+                    range,
+                });
             }
             Event::InlineHtml(_) => {
-                self.sink(Span { text: SpanText::Verbatim, flags: self.flags() | flags::CODE, range });
+                self.sink(Span {
+                    text: SpanText::Verbatim,
+                    flags: self.flags() | flags::CODE,
+                    range,
+                });
             }
             Event::SoftBreak => {
-                self.sink(Span { text: SpanText::Synthetic(" ".into()), flags: self.flags(), range });
+                self.sink(Span {
+                    text: SpanText::Synthetic(" ".into()),
+                    flags: self.flags(),
+                    range,
+                });
             }
             Event::HardBreak => {
-                self.sink(Span { text: SpanText::LineBreak, flags: 0, range });
+                self.sink(Span {
+                    text: SpanText::LineBreak,
+                    flags: 0,
+                    range,
+                });
             }
             Event::Rule => {
                 self.finish(range.start);
@@ -336,7 +367,10 @@ impl<'a> Builder<'a> {
             }
             Tag::Table(alignments) => {
                 self.finish(range.start);
-                self.table = Some(TableBuilder { alignments, ..Default::default() });
+                self.table = Some(TableBuilder {
+                    alignments,
+                    ..Default::default()
+                });
             }
             Tag::TableHead | Tag::TableRow => {
                 if let Some(t) = &mut self.table {
@@ -402,7 +436,11 @@ impl<'a> Builder<'a> {
                 if let Some(t) = self.table.take() {
                     let list = self.list_ctx();
                     self.blocks.push(Block {
-                        kind: BlockKind::Table { alignments: t.alignments, head: t.head, rows: t.rows },
+                        kind: BlockKind::Table {
+                            alignments: t.alignments,
+                            head: t.head,
+                            rows: t.rows,
+                        },
                         quote_depth: self.quote_depth,
                         list,
                         range,

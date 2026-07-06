@@ -87,7 +87,10 @@ mod tests {
     use super::*;
 
     fn find(hls: &[(Range<usize>, Hl)], kind: Hl) -> Vec<Range<usize>> {
-        hls.iter().filter(|(_, k)| *k == kind).map(|(r, _)| r.clone()).collect()
+        hls.iter()
+            .filter(|(_, k)| *k == kind)
+            .map(|(r, _)| r.clone())
+            .collect()
     }
 
     #[test]

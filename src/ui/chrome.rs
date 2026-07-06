@@ -1,6 +1,6 @@
 use crate::term::screen::Screen;
 use crate::theme::Theme;
-use crate::ui::menu::{title_col, MENUS};
+use crate::ui::menu::{MENUS, title_col};
 
 pub fn draw_menubar(screen: &mut Screen, theme: &Theme, open: Option<usize>) {
     let (w, _) = screen.size();

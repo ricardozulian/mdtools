@@ -16,8 +16,8 @@ pub struct Clipboard {
 
 impl Clipboard {
     pub fn new() -> Self {
-        let force_osc52 = std::env::var_os("SSH_TTY").is_some()
-            || std::env::var_os("SSH_CONNECTION").is_some();
+        let force_osc52 =
+            std::env::var_os("SSH_TTY").is_some() || std::env::var_os("SSH_CONNECTION").is_some();
         let backend = if force_osc52 {
             Backend::Osc52
         } else {
@@ -44,7 +44,8 @@ impl Clipboard {
             Backend::Arboard(c) => c.set_text(text.to_string()).map_err(|e| e.to_string()),
             Backend::Osc52 => {
                 let mut out = std::io::stdout();
-                write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes())).map_err(|e| e.to_string())?;
+                write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes()))
+                    .map_err(|e| e.to_string())?;
                 out.flush().map_err(|e| e.to_string())
             }
         }
@@ -56,12 +57,24 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn base64(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = u32::from_be_bytes([0, b[0], b[1], b[2]]);
         out.push(B64[(n >> 18 & 63) as usize] as char);
         out.push(B64[(n >> 12 & 63) as usize] as char);
-        out.push(if chunk.len() > 1 { B64[(n >> 6 & 63) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { B64[(n & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            B64[(n >> 6 & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64[(n & 63) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }

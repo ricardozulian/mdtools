@@ -26,7 +26,11 @@ impl TextBuffer {
 
     pub fn from_string(text: String) -> Self {
         debug_assert!(!text.contains('\r'), "buffer text must be LF-normalized");
-        let mut b = TextBuffer { text, line_starts: Vec::new(), version: 0 };
+        let mut b = TextBuffer {
+            text,
+            line_starts: Vec::new(),
+            version: 0,
+        };
         b.rebuild_lines();
         b
     }
@@ -93,7 +97,11 @@ impl TextBuffer {
         self.text.replace_range(range.clone(), text);
         self.version += 1;
         self.rebuild_lines();
-        Edit { start: range.start, removed, inserted: text.to_string() }
+        Edit {
+            start: range.start,
+            removed,
+            inserted: text.to_string(),
+        }
     }
 
     pub fn prev_grapheme(&self, offset: usize) -> usize {
@@ -180,7 +188,14 @@ mod tests {
     fn replace_returns_reversible_edit() {
         let mut b = TextBuffer::from_string("hello world".into());
         let e = b.replace(0..5, "goodbye");
-        assert_eq!(e, Edit { start: 0, removed: "hello".into(), inserted: "goodbye".into() });
+        assert_eq!(
+            e,
+            Edit {
+                start: 0,
+                removed: "hello".into(),
+                inserted: "goodbye".into()
+            }
+        );
         assert_eq!(b.text(), "goodbye world");
     }
 

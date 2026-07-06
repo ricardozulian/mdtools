@@ -20,7 +20,9 @@ pub fn load() -> Config {
 
 pub fn save(config: &Config) {
     let Some(path) = config_path() else { return };
-    let Ok(body) = toml::to_string_pretty(config) else { return };
+    let Ok(body) = toml::to_string_pretty(config) else {
+        return;
+    };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }

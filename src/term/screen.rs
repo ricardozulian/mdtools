@@ -29,7 +29,11 @@ impl Style {
     }
 
     pub const fn with(self, attrs: u8) -> Self {
-        Style { fg: self.fg, bg: self.bg, attrs: self.attrs | attrs }
+        Style {
+            fg: self.fg,
+            bg: self.bg,
+            attrs: self.attrs | attrs,
+        }
     }
 }
 
@@ -43,7 +47,10 @@ struct Cell {
 
 impl Cell {
     fn blank(style: Style) -> Self {
-        Cell { sym: " ".into(), style }
+        Cell {
+            sym: " ".into(),
+            style,
+        }
     }
 
     fn is_continuation(&self) -> bool {
@@ -67,7 +74,14 @@ impl Screen {
     pub fn new(w: u16, h: u16) -> Self {
         let blank = Cell::blank(Style::new(Color::Reset, Color::Reset));
         let n = w as usize * h as usize;
-        Screen { w, h, cells: vec![blank.clone(); n], prev: vec![blank; n], prev_valid: false, cursor: None }
+        Screen {
+            w,
+            h,
+            cells: vec![blank.clone(); n],
+            prev: vec![blank; n],
+            prev_valid: false,
+            cursor: None,
+        }
     }
 
     pub fn size(&self) -> (u16, u16) {
@@ -112,9 +126,15 @@ impl Screen {
                 let after = self.idx(x + 2, y);
                 self.cells[after] = Cell::blank(self.cells[after].style);
             }
-            self.cells[right] = Cell { sym: String::new(), style };
+            self.cells[right] = Cell {
+                sym: String::new(),
+                style,
+            };
         }
-        self.cells[i] = Cell { sym: sym.to_string(), style };
+        self.cells[i] = Cell {
+            sym: sym.to_string(),
+            style,
+        };
     }
 
     /// Print a string starting at (x, y), clipped to the row. Returns the

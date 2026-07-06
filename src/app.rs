@@ -14,15 +14,15 @@ use crate::md::highlight::{self, Hl};
 use crate::md::parse::BlockKind;
 use crate::term::input::{Action, Motion};
 use crate::term::screen::{Screen, Style};
-use crate::theme::{self, Theme, DOS_BLUE, TERMINAL_NATIVE};
+use crate::theme::{self, DOS_BLUE, TERMINAL_NATIVE, Theme};
 use crate::ui::chrome::{self, StatusInfo};
 use crate::ui::dialogs::{
     self, After, BoxCharsDialog, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode,
     FindDialog, FindFocus, TableDialog,
 };
 use crate::ui::menu::{self, Command, DropdownHit, MenuCtx, MenuState};
-use crate::view::formatted::Formatted;
 use crate::view::ViewMode;
+use crate::view::formatted::Formatted;
 
 const TAB_STOP: usize = 4;
 
@@ -293,7 +293,8 @@ impl App {
             }
             ViewMode::Formatted => {
                 self.formatted.ensure(&self.buffer, self.view_cols);
-                self.formatted.offset_at(self.buffer.text(), self.formatted.scroll + row, x)
+                self.formatted
+                    .offset_at(self.buffer.text(), self.formatted.scroll + row, x)
             }
         }
     }
@@ -408,8 +409,11 @@ impl App {
                 };
                 let mut lines: Vec<String> = Vec::new();
                 for row in std::iter::once(head).chain(rows.iter()) {
-                    let cells: Vec<String> =
-                        row.iter().map(|c| cell_in_sel(c)).filter(|c| !c.is_empty()).collect();
+                    let cells: Vec<String> = row
+                        .iter()
+                        .map(|c| cell_in_sel(c))
+                        .filter(|c| !c.is_empty())
+                        .collect();
                     if !cells.is_empty() {
                         lines.push(cells.join("\t"));
                     }
@@ -531,7 +535,9 @@ impl App {
     }
 
     fn selection_matches(&self, query: &str, match_case: bool) -> bool {
-        let Some(sel) = self.sel_range() else { return false };
+        let Some(sel) = self.sel_range() else {
+            return false;
+        };
         let text = &self.buffer.text()[sel];
         if match_case {
             text == query
@@ -595,19 +601,30 @@ impl App {
     fn handle_menu(&mut self, mut ms: MenuState, action: Action) {
         match action {
             Action::Escape | Action::Menu(None) => {} // close, focus back to editor
-            Action::Move { motion: Motion::Left, .. } => {
+            Action::Move {
+                motion: Motion::Left,
+                ..
+            } => {
                 ms.switch_menu(-1);
                 self.focus = Focus::Menu(ms);
             }
-            Action::Move { motion: Motion::Right, .. } => {
+            Action::Move {
+                motion: Motion::Right,
+                ..
+            } => {
                 ms.switch_menu(1);
                 self.focus = Focus::Menu(ms);
             }
-            Action::Move { motion: Motion::Up, .. } => {
+            Action::Move {
+                motion: Motion::Up, ..
+            } => {
                 ms.move_sel(-1);
                 self.focus = Focus::Menu(ms);
             }
-            Action::Move { motion: Motion::Down, .. } => {
+            Action::Move {
+                motion: Motion::Down,
+                ..
+            } => {
                 ms.move_sel(1);
                 self.focus = Focus::Menu(ms);
             }
@@ -641,8 +658,10 @@ impl App {
                     }
                     return;
                 }
-                let ctx =
-                    MenuCtx { theme_name: self.theme.name, line_ending: self.line_ending_label() };
+                let ctx = MenuCtx {
+                    theme_name: self.theme.name,
+                    line_ending: self.line_ending_label(),
+                };
                 match menu::dropdown_hit(&ms, &ctx, x, y) {
                     DropdownHit::Item(i) => {
                         ms.sel = i;
@@ -675,7 +694,11 @@ impl App {
     fn handle_table_dialog(&mut self, mut t: TableDialog, action: Action) {
         match action {
             Action::Escape => {}
-            Action::Tab | Action::Move { motion: Motion::Up | Motion::Down, .. } => {
+            Action::Tab
+            | Action::Move {
+                motion: Motion::Up | Motion::Down,
+                ..
+            } => {
                 t.focus ^= 1;
                 self.focus = Focus::Dialog(Dialog::Table(t));
             }
@@ -687,7 +710,11 @@ impl App {
                 }
             },
             other => {
-                let field = if t.focus == 0 { &mut t.cols } else { &mut t.rows };
+                let field = if t.focus == 0 {
+                    &mut t.cols
+                } else {
+                    &mut t.rows
+                };
                 field.handle(other);
                 self.focus = Focus::Dialog(Dialog::Table(t));
             }
@@ -727,20 +754,31 @@ impl App {
                 f.cycle_focus(false);
                 self.focus = Focus::Dialog(Dialog::Find(f));
             }
-            Action::Move { motion: Motion::Up, .. } => {
+            Action::Move {
+                motion: Motion::Up, ..
+            } => {
                 f.cycle_focus(true);
                 self.focus = Focus::Dialog(Dialog::Find(f));
             }
-            Action::Move { motion: Motion::Down, .. } => {
+            Action::Move {
+                motion: Motion::Down,
+                ..
+            } => {
                 f.cycle_focus(false);
                 self.focus = Focus::Dialog(Dialog::Find(f));
             }
-            Action::Move { motion: Motion::Left, .. } if f.focus == FindFocus::Buttons => {
+            Action::Move {
+                motion: Motion::Left,
+                ..
+            } if f.focus == FindFocus::Buttons => {
                 let n = f.buttons().len();
                 f.button = (f.button + n - 1) % n;
                 self.focus = Focus::Dialog(Dialog::Find(f));
             }
-            Action::Move { motion: Motion::Right, .. } if f.focus == FindFocus::Buttons => {
+            Action::Move {
+                motion: Motion::Right,
+                ..
+            } if f.focus == FindFocus::Buttons => {
                 f.button = (f.button + 1) % f.buttons().len();
                 self.focus = Focus::Dialog(Dialog::Find(f));
             }
@@ -749,7 +787,11 @@ impl App {
                 self.focus = Focus::Dialog(Dialog::Find(f));
             }
             Action::Enter => {
-                let button = if f.focus == FindFocus::Buttons { f.button } else { 0 };
+                let button = if f.focus == FindFocus::Buttons {
+                    f.button
+                } else {
+                    0
+                };
                 self.find_activate(f, button);
             }
             // F3 repeats the search without leaving the dialog
@@ -778,11 +820,18 @@ impl App {
                     self.focus = Focus::Dialog(Dialog::File(*prev));
                 }
             }
-            Action::Move { motion: Motion::Left | Motion::Up, .. } => {
+            Action::Move {
+                motion: Motion::Left | Motion::Up,
+                ..
+            } => {
                 c.sel = (c.sel + n - 1) % n;
                 self.focus = Focus::Dialog(Dialog::Confirm(c));
             }
-            Action::Move { motion: Motion::Right | Motion::Down, .. } | Action::Tab => {
+            Action::Move {
+                motion: Motion::Right | Motion::Down,
+                ..
+            }
+            | Action::Tab => {
                 c.sel = (c.sel + 1) % n;
                 self.focus = Focus::Dialog(Dialog::Confirm(c));
             }
@@ -860,7 +909,10 @@ impl App {
                 }
                 self.focus = Focus::Dialog(Dialog::File(f));
             }
-            Action::Move { motion: Motion::Down, .. } => {
+            Action::Move {
+                motion: Motion::Down,
+                ..
+            } => {
                 f.focus_list = true;
                 self.focus = Focus::Dialog(Dialog::File(f));
             }
@@ -986,8 +1038,14 @@ impl App {
                 self.goal_col = None;
             }
             Command::ThemeToggle => {
-                self.theme = if self.theme.name == DOS_BLUE.name { &TERMINAL_NATIVE } else { &DOS_BLUE };
-                config::save(&Config { theme: Some(self.theme.name.to_string()) });
+                self.theme = if self.theme.name == DOS_BLUE.name {
+                    &TERMINAL_NATIVE
+                } else {
+                    &DOS_BLUE
+                };
+                config::save(&Config {
+                    theme: Some(self.theme.name.to_string()),
+                });
                 self.set_status(format!("Theme: {}", self.theme.name));
             }
             Command::About => self.focus = Focus::Dialog(Dialog::About),
@@ -1013,7 +1071,11 @@ impl App {
             Command::LineEndings => {
                 self.crlf = !self.crlf;
                 self.modified = true;
-                let label = if self.crlf { "CRLF (Windows)" } else { "LF (Unix/macOS)" };
+                let label = if self.crlf {
+                    "CRLF (Windows)"
+                } else {
+                    "LF (Unix/macOS)"
+                };
                 self.set_status(format!("Line endings: {label} — applied on save"));
             }
         }
@@ -1202,8 +1264,11 @@ impl App {
         if hashes > 0 && text.as_bytes().get(hashes) == Some(&b' ') {
             prefix_len += 1;
         }
-        let new_prefix =
-            if level == 0 { String::new() } else { format!("{} ", "#".repeat(level as usize)) };
+        let new_prefix = if level == 0 {
+            String::new()
+        } else {
+            format!("{} ", "#".repeat(level as usize))
+        };
         if text[..prefix_len] == new_prefix {
             return;
         }
@@ -1261,7 +1326,9 @@ impl App {
             return;
         }
         let first = self.buffer.line_of(sel.start);
-        let last = self.buffer.line_of(sel.end.saturating_sub(1).max(sel.start));
+        let last = self
+            .buffer
+            .line_of(sel.end.saturating_sub(1).max(sel.start));
         let start = self.buffer.line_start(first);
         let end = self.buffer.line_range(last).end;
         let block = self.buffer.text()[start..end].to_string();
@@ -1274,7 +1341,13 @@ impl App {
             self.set_status("Selection has no content lines");
             return;
         }
-        let unit = lines.iter().map(|(i, _)| *i).filter(|i| *i > 0).min().unwrap_or(2).max(1);
+        let unit = lines
+            .iter()
+            .map(|(i, _)| *i)
+            .filter(|i| *i > 0)
+            .min()
+            .unwrap_or(2)
+            .max(1);
         let depths: Vec<usize> = lines.iter().map(|(i, _)| i / unit).collect();
         let mut out = Vec::new();
         for (i, (_, text)) in lines.iter().enumerate() {
@@ -1289,8 +1362,10 @@ impl App {
                 prefix.push_str(if more { "│   " } else { "    " });
             }
             if d > 0 {
-                let more =
-                    depths[i + 1..].iter().take_while(|dd| **dd >= d).any(|dd| *dd == d);
+                let more = depths[i + 1..]
+                    .iter()
+                    .take_while(|dd| **dd >= d)
+                    .any(|dd| *dd == d);
                 prefix.push_str(if more { "├── " } else { "└── " });
             }
             out.push(format!("{prefix}{text}"));
@@ -1320,13 +1395,21 @@ impl App {
     }
 
     fn show_open(&mut self) {
-        self.focus =
-            Focus::Dialog(Dialog::File(FileDialog::new(FileMode::Open, self.start_dir(), "", After::None)));
+        self.focus = Focus::Dialog(Dialog::File(FileDialog::new(
+            FileMode::Open,
+            self.start_dir(),
+            "",
+            After::None,
+        )));
     }
 
     fn show_save_as(&mut self, after: After) {
         let name = self.doc_name();
-        let suggested = if self.path.is_some() { name.as_str() } else { "" };
+        let suggested = if self.path.is_some() {
+            name.as_str()
+        } else {
+            ""
+        };
         self.focus = Focus::Dialog(Dialog::File(FileDialog::new(
             FileMode::SaveAs,
             self.start_dir(),
@@ -1354,7 +1437,8 @@ impl App {
         match std::fs::read_to_string(&path) {
             Ok(raw) => {
                 self.crlf = raw.contains("\r\n");
-                self.buffer = TextBuffer::from_string(raw.replace("\r\n", "\n").replace('\r', "\n"));
+                self.buffer =
+                    TextBuffer::from_string(raw.replace("\r\n", "\n").replace('\r', "\n"));
                 self.history = History::new();
                 self.cursor = 0;
                 self.anchor = None;
@@ -1522,7 +1606,9 @@ impl App {
 
     /// Replace the selection if it is editable; returns true when handled.
     fn fmt_replace_selection(&mut self, text: &str) -> bool {
-        let Some(sel) = self.sel_range() else { return false };
+        let Some(sel) = self.sel_range() else {
+            return false;
+        };
         if self.fmt_sel_editable(&sel) {
             self.history.break_group();
             self.apply_edit(sel, text);
@@ -1581,7 +1667,9 @@ impl App {
             Some((BlockKind::CodeBlock, ..)) => "\n".to_string(),
             Some((_, _, Some(list))) => {
                 let empty_item = block.is_some_and(|b| {
-                    b.spans.iter().all(|s| s.display(self.buffer.text()).trim().is_empty())
+                    b.spans
+                        .iter()
+                        .all(|s| s.display(self.buffer.text()).trim().is_empty())
                 });
                 if empty_item {
                     // Enter on an empty item deletes the marker and exits the list
@@ -1594,10 +1682,14 @@ impl App {
                     return;
                 }
                 // continue the list with the same literal marker (+ empty box)
-                let item_line = self.buffer.line_of(block.map(|b| b.range.start).unwrap_or(at));
+                let item_line = self
+                    .buffer
+                    .line_of(block.map(|b| b.range.start).unwrap_or(at));
                 let line_text = self.buffer.line(item_line);
-                let indent: String =
-                    line_text.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+                let indent: String = line_text
+                    .chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .collect();
                 let mut s = format!("\n{indent}{}", list.marker);
                 if list.task.is_some() {
                     s.push_str("[ ] ");
@@ -1621,7 +1713,11 @@ impl App {
         }
         let src_cursor = self.formatted.snap(&self.buffer, self.cursor);
         let (row, col) = self.formatted.visual_of(self.buffer.text(), src_cursor);
-        if let Some(g) = self.formatted.layout.grapheme_ending_at(self.buffer.text(), row, col) {
+        if let Some(g) = self
+            .formatted
+            .layout
+            .grapheme_ending_at(self.buffer.text(), row, col)
+        {
             let (read_only, _) = self.fmt_block_kind(g.start);
             if read_only {
                 self.fmt_hint();
@@ -1692,7 +1788,11 @@ impl App {
         }
         let src_cursor = self.formatted.snap(&self.buffer, self.cursor);
         let (row, col) = self.formatted.visual_of(self.buffer.text(), src_cursor);
-        if let Some(g) = self.formatted.layout.grapheme_at(self.buffer.text(), row, col) {
+        if let Some(g) = self
+            .formatted
+            .layout
+            .grapheme_at(self.buffer.text(), row, col)
+        {
             let (read_only, _) = self.fmt_block_kind(g.start);
             if read_only {
                 self.fmt_hint();
@@ -1780,13 +1880,16 @@ impl App {
                     _ => self.view_rows.max(1) as isize,
                 };
                 if matches!(motion, Motion::PageUp) {
-                    self.formatted.scroll = self.formatted.scroll.saturating_sub(delta.unsigned_abs());
+                    self.formatted.scroll =
+                        self.formatted.scroll.saturating_sub(delta.unsigned_abs());
                 } else if matches!(motion, Motion::PageDown) {
                     self.formatted.scroll += delta as usize;
                 }
                 let max_row = self.formatted.line_count().saturating_sub(1) as isize;
                 let target = (row as isize + delta).clamp(0, max_row) as usize;
-                self.cursor = self.formatted.offset_at(self.buffer.text(), target, goal as u16);
+                self.cursor = self
+                    .formatted
+                    .offset_at(self.buffer.text(), target, goal as u16);
                 self.goal_col = Some(goal);
             }
         }
@@ -1794,12 +1897,16 @@ impl App {
 
     fn move_vertical(&mut self, delta: isize) {
         let line = self.buffer.line_of(self.cursor);
-        let vcol = self
-            .goal_col
-            .unwrap_or_else(|| visual_col(self.buffer.line(line), self.cursor - self.buffer.line_start(line)));
-        let target = (line as isize + delta).clamp(0, self.buffer.line_count() as isize - 1) as usize;
-        self.cursor = self.buffer.line_start(target)
-            + offset_at_visual_col(self.buffer.line(target), vcol);
+        let vcol = self.goal_col.unwrap_or_else(|| {
+            visual_col(
+                self.buffer.line(line),
+                self.cursor - self.buffer.line_start(line),
+            )
+        });
+        let target =
+            (line as isize + delta).clamp(0, self.buffer.line_count() as isize - 1) as usize;
+        self.cursor =
+            self.buffer.line_start(target) + offset_at_visual_col(self.buffer.line(target), vcol);
         self.goal_col = Some(vcol);
     }
 
@@ -1812,7 +1919,10 @@ impl App {
         } else if line >= self.scroll_row + view_rows {
             self.scroll_row = line + 1 - view_rows;
         }
-        let vcol = visual_col(self.buffer.line(line), self.cursor - self.buffer.line_start(line));
+        let vcol = visual_col(
+            self.buffer.line(line),
+            self.cursor - self.buffer.line_start(line),
+        );
         if vcol < self.scroll_col {
             self.scroll_col = vcol;
         } else if vcol >= self.scroll_col + view_cols {
@@ -1853,8 +1963,10 @@ impl App {
                 }
                 self.draw_text_area(screen, 1, w, view_rows);
                 let line = self.buffer.line_of(self.cursor);
-                let col =
-                    visual_col(self.buffer.line(line), self.cursor - self.buffer.line_start(line));
+                let col = visual_col(
+                    self.buffer.line(line),
+                    self.cursor - self.buffer.line_start(line),
+                );
                 let row = line as isize - self.scroll_row as isize;
                 let x = col as isize - self.scroll_col as isize;
                 ((0..view_rows as isize).contains(&row) && (0..w as isize).contains(&x))
@@ -1863,7 +1975,8 @@ impl App {
             ViewMode::Formatted => {
                 self.formatted.ensure(&self.buffer, w);
                 if self.follow_cursor {
-                    self.formatted.ensure_visible(self.buffer.text(), self.cursor, view_rows);
+                    self.formatted
+                        .ensure_visible(self.buffer.text(), self.cursor, view_rows);
                 }
                 self.formatted.draw(
                     screen,
@@ -1875,13 +1988,15 @@ impl App {
                 );
                 let (row, col) = self.formatted.visual_of(self.buffer.text(), self.cursor);
                 let vrow = row as isize - self.formatted.scroll as isize;
-                ((0..view_rows as isize).contains(&vrow) && col < w)
-                    .then(|| (col, vrow as u16 + 1))
+                ((0..view_rows as isize).contains(&vrow) && col < w).then(|| (col, vrow as u16 + 1))
             }
         };
 
         let line = self.buffer.line_of(self.cursor);
-        let col = visual_col(self.buffer.line(line), self.cursor - self.buffer.line_start(line));
+        let col = visual_col(
+            self.buffer.line(line),
+            self.cursor - self.buffer.line_start(line),
+        );
         let menu_hint = "Arrows=Navigate  Enter=Select  Esc=Close";
         let message = match &self.focus {
             Focus::Menu(_) => Some(menu_hint),
@@ -1939,7 +2054,11 @@ impl App {
             let over = hl_style(self.theme, *hl);
             for s in &mut styles[start - range.start..end - range.start] {
                 // keep colors of the refining span, accumulate attributes
-                *s = Style { fg: over.fg, bg: over.bg, attrs: s.attrs | over.attrs };
+                *s = Style {
+                    fg: over.fg,
+                    bg: over.bg,
+                    attrs: s.attrs | over.attrs,
+                };
             }
         }
         styles
@@ -1974,7 +2093,11 @@ impl App {
                     break;
                 }
                 let selected = sel.as_ref().is_some_and(|s| s.contains(&off));
-                let style = if selected { self.theme.selection } else { styles[rel] };
+                let style = if selected {
+                    self.theme.selection
+                } else {
+                    styles[rel]
+                };
                 if g == "\t" || start < self.scroll_col {
                     // tabs and left-clipped wide graphemes render as spaces
                     for v in start.max(self.scroll_col)..vcol.min(self.scroll_col + w as usize) {
@@ -2089,7 +2212,11 @@ pub fn visual_col(line: &str, rel: usize) -> usize {
         if i >= rel {
             break;
         }
-        vcol += if g == "\t" { TAB_STOP - (vcol % TAB_STOP) } else { g.width().max(1) };
+        vcol += if g == "\t" {
+            TAB_STOP - (vcol % TAB_STOP)
+        } else {
+            g.width().max(1)
+        };
     }
     vcol
 }
@@ -2098,7 +2225,11 @@ pub fn visual_col(line: &str, rel: usize) -> usize {
 pub fn offset_at_visual_col(line: &str, target: usize) -> usize {
     let mut vcol = 0;
     for (i, g) in line.grapheme_indices(true) {
-        let gw = if g == "\t" { TAB_STOP - (vcol % TAB_STOP) } else { g.width().max(1) };
+        let gw = if g == "\t" {
+            TAB_STOP - (vcol % TAB_STOP)
+        } else {
+            g.width().max(1)
+        };
         if vcol + gw > target {
             return i;
         }
@@ -2142,10 +2273,19 @@ mod tests {
     #[test]
     fn shift_arrows_extend_then_collapse() {
         let mut a = app_with("abc");
-        a.handle(Action::Move { motion: Motion::Right, select: true });
-        a.handle(Action::Move { motion: Motion::Right, select: true });
+        a.handle(Action::Move {
+            motion: Motion::Right,
+            select: true,
+        });
+        a.handle(Action::Move {
+            motion: Motion::Right,
+            select: true,
+        });
         assert_eq!(a.sel_range(), Some(0..2));
-        a.handle(Action::Move { motion: Motion::Left, select: false });
+        a.handle(Action::Move {
+            motion: Motion::Left,
+            select: false,
+        });
         assert_eq!(a.sel_range(), None);
         assert_eq!(a.cursor, 0);
     }
@@ -2154,9 +2294,15 @@ mod tests {
     fn vertical_move_keeps_goal_column() {
         let mut a = app_with("abcdef\nab\nabcdef");
         a.cursor = 4; // col 4 on line 0
-        a.handle(Action::Move { motion: Motion::Down, select: false });
+        a.handle(Action::Move {
+            motion: Motion::Down,
+            select: false,
+        });
         assert_eq!(a.cursor, 9); // clamped to end of "ab"
-        a.handle(Action::Move { motion: Motion::Down, select: false });
+        a.handle(Action::Move {
+            motion: Motion::Down,
+            select: false,
+        });
         assert_eq!(a.cursor, 14); // back at col 4 on line 2
     }
 
@@ -2168,7 +2314,10 @@ mod tests {
         assert!(!a.want_quit);
         assert!(matches!(a.focus, Focus::Dialog(Dialog::Confirm(_))));
         // move to "Discard", activate
-        a.handle(Action::Move { motion: Motion::Right, select: false });
+        a.handle(Action::Move {
+            motion: Motion::Right,
+            select: false,
+        });
         a.handle(Action::Enter);
         assert!(a.want_quit);
     }
@@ -2358,7 +2507,10 @@ mod tests {
         }
         a.handle(Action::Enter);
         assert_eq!(a.sel_range(), Some(0..5));
-        assert!(matches!(a.focus, Focus::Editor), "find dialog closes on success");
+        assert!(
+            matches!(a.focus, Focus::Editor),
+            "find dialog closes on success"
+        );
         a.handle(Action::FindNext);
         assert_eq!(a.sel_range(), Some(11..16));
         a.handle(Action::FindNext); // wraps
@@ -2425,7 +2577,11 @@ mod tests {
     fn click_positions_cursor_and_drag_selects() {
         let mut a = app_with("hello\nworld\n");
         a.view_rows = 10;
-        a.handle(Action::Click { x: 2, y: 1, select: false });
+        a.handle(Action::Click {
+            x: 2,
+            y: 1,
+            select: false,
+        });
         assert_eq!(a.cursor, 2);
         assert_eq!(a.sel_range(), None); // zero-width seed
         a.handle(Action::Drag { x: 3, y: 2 });
@@ -2437,7 +2593,11 @@ mod tests {
     fn click_on_menubar_opens_menu() {
         let mut a = app_with("");
         a.view_rows = 10;
-        a.handle(Action::Click { x: 2, y: 0, select: false }); // "File"
+        a.handle(Action::Click {
+            x: 2,
+            y: 0,
+            select: false,
+        }); // "File"
         assert!(matches!(a.focus, Focus::Menu(_)));
     }
 
@@ -2587,7 +2747,10 @@ mod tests {
         assert!(matches!(a.focus, Focus::Dialog(Dialog::Table(_))));
         a.handle(Action::Enter); // defaults: 2x2
         let t = a.buffer.text();
-        assert!(t.starts_with("before\n\n| Col 1 | Col 2 |\n| --- | --- |\n"), "got {t:?}");
+        assert!(
+            t.starts_with("before\n\n| Col 1 | Col 2 |\n| --- | --- |\n"),
+            "got {t:?}"
+        );
         assert_eq!(t.matches('\n').count(), 5); // header, sep, 2 rows
     }
 
@@ -2623,10 +2786,16 @@ mod tests {
         let mut a = app_with("ab");
         a.cursor = 1;
         a.execute(Command::BoxChars);
-        a.handle(Action::Move { motion: Motion::Right, select: false }); // select '│'
+        a.handle(Action::Move {
+            motion: Motion::Right,
+            select: false,
+        }); // select '│'
         a.handle(Action::Enter);
         assert_eq!(a.buffer.text(), "a│b");
-        assert!(matches!(a.focus, Focus::Dialog(Dialog::BoxChars(_))), "stays open");
+        assert!(
+            matches!(a.focus, Focus::Dialog(Dialog::BoxChars(_))),
+            "stays open"
+        );
         a.handle(Action::Escape);
         assert!(matches!(a.focus, Focus::Editor));
     }
@@ -2643,7 +2812,10 @@ mod tests {
         a.execute(Command::TreeTemplate);
         assert_eq!(a.buffer.text(), src);
         a.execute(Command::InsertTable);
-        assert!(matches!(a.focus, Focus::Editor), "table dialog refuses to open");
+        assert!(
+            matches!(a.focus, Focus::Editor),
+            "table dialog refuses to open"
+        );
         assert_eq!(a.buffer.text(), src);
         // box chars: dialog opens (harmless) but Enter must not edit
         a.execute(Command::BoxChars);

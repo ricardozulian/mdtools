@@ -37,7 +37,12 @@ pub struct History {
 
 impl History {
     pub fn new() -> Self {
-        History { undo: Vec::new(), redo: Vec::new(), last_kind: Kind::Other, open: false }
+        History {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_kind: Kind::Other,
+            open: false,
+        }
     }
 
     /// Stop coalescing into the current group (cursor moved, view toggled, ...).
@@ -64,7 +69,11 @@ impl History {
             Kind::Remove => true,
             Kind::Other => false,
         };
-        self.undo.push(EditGroup { edits: vec![edit], cursor_before, cursor_after });
+        self.undo.push(EditGroup {
+            edits: vec![edit],
+            cursor_before,
+            cursor_after,
+        });
         self.last_kind = kind;
         self.open = opens;
     }

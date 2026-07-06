@@ -1,6 +1,6 @@
 use crossterm::style::Color;
 
-use crate::term::screen::{attr, Style};
+use crate::term::screen::{Style, attr};
 
 /// A named set of style slots for every UI element.
 #[derive(Clone, Copy)]

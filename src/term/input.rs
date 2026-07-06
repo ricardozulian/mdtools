@@ -26,7 +26,10 @@ pub enum Action {
     Tab,
     Backspace,
     Delete,
-    Move { motion: Motion, select: bool },
+    Move {
+        motion: Motion,
+        select: bool,
+    },
     Undo,
     Redo,
     SelectAll,
@@ -46,8 +49,15 @@ pub enum Action {
     Bold,
     Italic,
     /// Left button press; select extends the selection (Shift+click)
-    Click { x: u16, y: u16, select: bool },
-    Drag { x: u16, y: u16 },
+    Click {
+        x: u16,
+        y: u16,
+        select: bool,
+    },
+    Drag {
+        x: u16,
+        y: u16,
+    },
     /// Positive scrolls down
     Wheel(i16),
 }
@@ -68,7 +78,10 @@ fn translate_mouse(m: &MouseEvent) -> Action {
             y: m.row,
             select: m.modifiers.contains(KeyModifiers::SHIFT),
         },
-        MouseEventKind::Drag(MouseButton::Left) => Action::Drag { x: m.column, y: m.row },
+        MouseEventKind::Drag(MouseButton::Left) => Action::Drag {
+            x: m.column,
+            y: m.row,
+        },
         MouseEventKind::ScrollUp => Action::Wheel(-3),
         MouseEventKind::ScrollDown => Action::Wheel(3),
         _ => Action::None,

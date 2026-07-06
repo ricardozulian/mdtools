@@ -41,7 +41,12 @@ pub enum Command {
 
 pub enum MenuItem {
     Sep,
-    Item { label: &'static str, hotkey: char, shortcut: &'static str, cmd: Command },
+    Item {
+        label: &'static str,
+        hotkey: char,
+        shortcut: &'static str,
+        cmd: Command,
+    },
 }
 
 pub struct MenuDef {
@@ -55,77 +60,247 @@ pub const MENUS: &[MenuDef] = &[
         title: "File",
         hotkey: 'f',
         items: &[
-            MenuItem::Item { label: "New", hotkey: 'n', shortcut: "", cmd: Command::New },
-            MenuItem::Item { label: "Open...", hotkey: 'o', shortcut: "", cmd: Command::Open },
-            MenuItem::Item { label: "Save", hotkey: 's', shortcut: "Ctrl+S", cmd: Command::Save },
-            MenuItem::Item { label: "Save As...", hotkey: 'a', shortcut: "", cmd: Command::SaveAs },
+            MenuItem::Item {
+                label: "New",
+                hotkey: 'n',
+                shortcut: "",
+                cmd: Command::New,
+            },
+            MenuItem::Item {
+                label: "Open...",
+                hotkey: 'o',
+                shortcut: "",
+                cmd: Command::Open,
+            },
+            MenuItem::Item {
+                label: "Save",
+                hotkey: 's',
+                shortcut: "Ctrl+S",
+                cmd: Command::Save,
+            },
+            MenuItem::Item {
+                label: "Save As...",
+                hotkey: 'a',
+                shortcut: "",
+                cmd: Command::SaveAs,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Line Endings", hotkey: 'l', shortcut: "", cmd: Command::LineEndings },
+            MenuItem::Item {
+                label: "Line Endings",
+                hotkey: 'l',
+                shortcut: "",
+                cmd: Command::LineEndings,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Exit", hotkey: 'x', shortcut: "Ctrl+Q", cmd: Command::Exit },
+            MenuItem::Item {
+                label: "Exit",
+                hotkey: 'x',
+                shortcut: "Ctrl+Q",
+                cmd: Command::Exit,
+            },
         ],
     },
     MenuDef {
         title: "Edit",
         hotkey: 'e',
         items: &[
-            MenuItem::Item { label: "Undo", hotkey: 'u', shortcut: "Ctrl+Z", cmd: Command::Undo },
-            MenuItem::Item { label: "Redo", hotkey: 'r', shortcut: "Ctrl+Y", cmd: Command::Redo },
+            MenuItem::Item {
+                label: "Undo",
+                hotkey: 'u',
+                shortcut: "Ctrl+Z",
+                cmd: Command::Undo,
+            },
+            MenuItem::Item {
+                label: "Redo",
+                hotkey: 'r',
+                shortcut: "Ctrl+Y",
+                cmd: Command::Redo,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Cut", hotkey: 't', shortcut: "Ctrl+X", cmd: Command::Cut },
-            MenuItem::Item { label: "Copy", hotkey: 'c', shortcut: "Ctrl+C", cmd: Command::Copy },
-            MenuItem::Item { label: "Paste", hotkey: 'p', shortcut: "Ctrl+V", cmd: Command::Paste },
+            MenuItem::Item {
+                label: "Cut",
+                hotkey: 't',
+                shortcut: "Ctrl+X",
+                cmd: Command::Cut,
+            },
+            MenuItem::Item {
+                label: "Copy",
+                hotkey: 'c',
+                shortcut: "Ctrl+C",
+                cmd: Command::Copy,
+            },
+            MenuItem::Item {
+                label: "Paste",
+                hotkey: 'p',
+                shortcut: "Ctrl+V",
+                cmd: Command::Paste,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Select All", hotkey: 'l', shortcut: "Ctrl+A", cmd: Command::SelectAll },
+            MenuItem::Item {
+                label: "Select All",
+                hotkey: 'l',
+                shortcut: "Ctrl+A",
+                cmd: Command::SelectAll,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Find...", hotkey: 'f', shortcut: "Ctrl+F", cmd: Command::Find },
-            MenuItem::Item { label: "Replace...", hotkey: 'e', shortcut: "Ctrl+R", cmd: Command::Replace },
-            MenuItem::Item { label: "Repeat Last Find", hotkey: 'n', shortcut: "F3", cmd: Command::FindNext },
+            MenuItem::Item {
+                label: "Find...",
+                hotkey: 'f',
+                shortcut: "Ctrl+F",
+                cmd: Command::Find,
+            },
+            MenuItem::Item {
+                label: "Replace...",
+                hotkey: 'e',
+                shortcut: "Ctrl+R",
+                cmd: Command::Replace,
+            },
+            MenuItem::Item {
+                label: "Repeat Last Find",
+                hotkey: 'n',
+                shortcut: "F3",
+                cmd: Command::FindNext,
+            },
         ],
     },
     MenuDef {
         title: "View",
         hotkey: 'v',
         items: &[
-            MenuItem::Item { label: "Switch View", hotkey: 's', shortcut: "Ctrl+W", cmd: Command::ToggleView },
+            MenuItem::Item {
+                label: "Switch View",
+                hotkey: 's',
+                shortcut: "Ctrl+W",
+                cmd: Command::ToggleView,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Theme", hotkey: 't', shortcut: "", cmd: Command::ThemeToggle },
+            MenuItem::Item {
+                label: "Theme",
+                hotkey: 't',
+                shortcut: "",
+                cmd: Command::ThemeToggle,
+            },
         ],
     },
     MenuDef {
         title: "Insert",
         hotkey: 'i',
         items: &[
-            MenuItem::Item { label: "Table...", hotkey: 't', shortcut: "", cmd: Command::InsertTable },
-            MenuItem::Item { label: "Horizontal Rule", hotkey: 'r', shortcut: "", cmd: Command::InsertRule },
-            MenuItem::Item { label: "Link", hotkey: 'l', shortcut: "", cmd: Command::InsertLink },
-            MenuItem::Item { label: "Code Block", hotkey: 'c', shortcut: "", cmd: Command::InsertCodeBlock },
+            MenuItem::Item {
+                label: "Table...",
+                hotkey: 't',
+                shortcut: "",
+                cmd: Command::InsertTable,
+            },
+            MenuItem::Item {
+                label: "Horizontal Rule",
+                hotkey: 'r',
+                shortcut: "",
+                cmd: Command::InsertRule,
+            },
+            MenuItem::Item {
+                label: "Link",
+                hotkey: 'l',
+                shortcut: "",
+                cmd: Command::InsertLink,
+            },
+            MenuItem::Item {
+                label: "Code Block",
+                hotkey: 'c',
+                shortcut: "",
+                cmd: Command::InsertCodeBlock,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Box Characters...", hotkey: 'b', shortcut: "", cmd: Command::BoxChars },
-            MenuItem::Item { label: "Directory Tree Example", hotkey: 'd', shortcut: "", cmd: Command::TreeTemplate },
-            MenuItem::Item { label: "Selection to Tree", hotkey: 's', shortcut: "", cmd: Command::SelectionToTree },
+            MenuItem::Item {
+                label: "Box Characters...",
+                hotkey: 'b',
+                shortcut: "",
+                cmd: Command::BoxChars,
+            },
+            MenuItem::Item {
+                label: "Directory Tree Example",
+                hotkey: 'd',
+                shortcut: "",
+                cmd: Command::TreeTemplate,
+            },
+            MenuItem::Item {
+                label: "Selection to Tree",
+                hotkey: 's',
+                shortcut: "",
+                cmd: Command::SelectionToTree,
+            },
         ],
     },
     MenuDef {
         title: "Format",
         hotkey: 't',
         items: &[
-            MenuItem::Item { label: "Bold", hotkey: 'b', shortcut: "Ctrl+B", cmd: Command::Bold },
-            MenuItem::Item { label: "Italic", hotkey: 'i', shortcut: "Ctrl+I", cmd: Command::Italic },
-            MenuItem::Item { label: "Bold + Italic", hotkey: 'd', shortcut: "", cmd: Command::BoldItalic },
-            MenuItem::Item { label: "Strikethrough", hotkey: 's', shortcut: "", cmd: Command::Strike },
-            MenuItem::Item { label: "Code", hotkey: 'c', shortcut: "", cmd: Command::InlineCode },
+            MenuItem::Item {
+                label: "Bold",
+                hotkey: 'b',
+                shortcut: "Ctrl+B",
+                cmd: Command::Bold,
+            },
+            MenuItem::Item {
+                label: "Italic",
+                hotkey: 'i',
+                shortcut: "Ctrl+I",
+                cmd: Command::Italic,
+            },
+            MenuItem::Item {
+                label: "Bold + Italic",
+                hotkey: 'd',
+                shortcut: "",
+                cmd: Command::BoldItalic,
+            },
+            MenuItem::Item {
+                label: "Strikethrough",
+                hotkey: 's',
+                shortcut: "",
+                cmd: Command::Strike,
+            },
+            MenuItem::Item {
+                label: "Code",
+                hotkey: 'c',
+                shortcut: "",
+                cmd: Command::InlineCode,
+            },
             MenuItem::Sep,
-            MenuItem::Item { label: "Heading 1", hotkey: '1', shortcut: "", cmd: Command::Heading(1) },
-            MenuItem::Item { label: "Heading 2", hotkey: '2', shortcut: "", cmd: Command::Heading(2) },
-            MenuItem::Item { label: "Heading 3", hotkey: '3', shortcut: "", cmd: Command::Heading(3) },
-            MenuItem::Item { label: "Normal Text", hotkey: 'n', shortcut: "", cmd: Command::Heading(0) },
+            MenuItem::Item {
+                label: "Heading 1",
+                hotkey: '1',
+                shortcut: "",
+                cmd: Command::Heading(1),
+            },
+            MenuItem::Item {
+                label: "Heading 2",
+                hotkey: '2',
+                shortcut: "",
+                cmd: Command::Heading(2),
+            },
+            MenuItem::Item {
+                label: "Heading 3",
+                hotkey: '3',
+                shortcut: "",
+                cmd: Command::Heading(3),
+            },
+            MenuItem::Item {
+                label: "Normal Text",
+                hotkey: 'n',
+                shortcut: "",
+                cmd: Command::Heading(0),
+            },
         ],
     },
     MenuDef {
         title: "Help",
         hotkey: 'h',
-        items: &[MenuItem::Item { label: "About", hotkey: 'a', shortcut: "", cmd: Command::About }],
+        items: &[MenuItem::Item {
+            label: "About",
+            hotkey: 'a',
+            shortcut: "",
+            cmd: Command::About,
+        }],
     },
 ];
 
@@ -139,7 +314,9 @@ pub fn title_col(index: usize) -> u16 {
 }
 
 pub fn menu_by_hotkey(c: char) -> Option<usize> {
-    MENUS.iter().position(|m| m.hotkey == c.to_ascii_lowercase())
+    MENUS
+        .iter()
+        .position(|m| m.hotkey == c.to_ascii_lowercase())
 }
 
 /// Which menu title (if any) sits under column `x` on the menu bar.
@@ -187,7 +364,12 @@ pub fn dropdown_hit(state: &MenuState, ctx: &MenuCtx, x: u16, y: u16) -> Dropdow
 fn item_label(it: &MenuItem, ctx: &MenuCtx) -> Option<(String, char, &'static str)> {
     match it {
         MenuItem::Sep => None,
-        MenuItem::Item { label, hotkey, shortcut, cmd } => {
+        MenuItem::Item {
+            label,
+            hotkey,
+            shortcut,
+            cmd,
+        } => {
             let text = match cmd {
                 Command::ThemeToggle => format!("Theme: {}", ctx.theme_name),
                 Command::LineEndings => format!("Line Endings: {}", ctx.line_ending),
@@ -203,8 +385,12 @@ fn dropdown_inner_width(state: &MenuState, ctx: &MenuCtx) -> usize {
     let mut width = 0usize;
     for it in state.items() {
         if let Some((text, _, shortcut)) = item_label(it, ctx) {
-            let len =
-                text.chars().count() + if shortcut.is_empty() { 0 } else { shortcut.len() + 2 };
+            let len = text.chars().count()
+                + if shortcut.is_empty() {
+                    0
+                } else {
+                    shortcut.len() + 2
+                };
             width = width.max(len);
         }
     }
@@ -283,7 +469,12 @@ pub fn draw_dropdown(screen: &mut Screen, theme: &Theme, state: &MenuState, ctx:
         let y = y0 + 1 + i as u16;
         match label_of(it) {
             None => {
-                screen.print(x0, y, &format!("├{}┤", "─".repeat(inner)), theme.dialog_border);
+                screen.print(
+                    x0,
+                    y,
+                    &format!("├{}┤", "─".repeat(inner)),
+                    theme.dialog_border,
+                );
             }
             Some((text, hotkey, shortcut)) => {
                 let selected = i == state.sel;

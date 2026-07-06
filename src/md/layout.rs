@@ -51,15 +51,29 @@ pub struct Layout {
 
 /// Grapheme-count-preserving display form of a source slice.
 fn sanitize(s: &str) -> String {
-    if s.contains('\t') { s.replace('\t', " ") } else { s.to_string() }
+    if s.contains('\t') {
+        s.replace('\t', " ")
+    } else {
+        s.to_string()
+    }
 }
 
 // ---------------------------------------------------------------- building
 
 enum Tok {
-    Word { range: Range<usize>, flags: u8 },
-    Space { range: Range<usize>, flags: u8 },
-    SynthWord { text: String, anchor: usize, flags: u8 },
+    Word {
+        range: Range<usize>,
+        flags: u8,
+    },
+    Space {
+        range: Range<usize>,
+        flags: u8,
+    },
+    SynthWord {
+        text: String,
+        anchor: usize,
+        flags: u8,
+    },
     Break,
 }
 
@@ -129,7 +143,11 @@ impl<'a> Builder<'a> {
     }
 
     fn push_line(&mut self, block: usize, anchor: usize, segments: Vec<Segment>) {
-        self.lines.push(VisualLine { block, anchor, segments });
+        self.lines.push(VisualLine {
+            block,
+            anchor,
+            segments,
+        });
     }
 
     /// Append text to a line, merging with the previous segment when contiguous.
@@ -146,7 +164,12 @@ impl<'a> Builder<'a> {
             *col += text.width() as u16;
             return;
         }
-        let seg = Segment { col: *col, text: text.to_string(), flags: fl, source };
+        let seg = Segment {
+            col: *col,
+            text: text.to_string(),
+            flags: fl,
+            source,
+        };
         *col += seg.width();
         segs.push(seg);
     }
@@ -186,9 +209,15 @@ impl<'a> Builder<'a> {
                             if is_ws.is_some() && chunk_start < span.range.start + i {
                                 let r = chunk_start..span.range.start + i;
                                 toks.push(if is_ws == Some(true) {
-                                    Tok::Space { range: r, flags: span.flags }
+                                    Tok::Space {
+                                        range: r,
+                                        flags: span.flags,
+                                    }
                                 } else {
-                                    Tok::Word { range: r, flags: span.flags }
+                                    Tok::Word {
+                                        range: r,
+                                        flags: span.flags,
+                                    }
                                 });
                             }
                             chunk_start = span.range.start + i;
@@ -199,9 +228,15 @@ impl<'a> Builder<'a> {
                     if chunk_start < start {
                         let r = chunk_start..span.range.end;
                         toks.push(if is_ws == Some(true) {
-                            Tok::Space { range: r, flags: span.flags }
+                            Tok::Space {
+                                range: r,
+                                flags: span.flags,
+                            }
                         } else {
-                            Tok::Word { range: r, flags: span.flags }
+                            Tok::Word {
+                                range: r,
+                                flags: span.flags,
+                            }
                         });
                     }
                 }
@@ -247,7 +282,13 @@ impl<'a> Builder<'a> {
                     }
                     if let Some((sr, sf)) = pending_space.take() {
                         // render collapsed inter-word space, mapped to its source run
-                        Builder::append(&mut segs, &mut col, " ", sf, SourceMap::Linear(sr.start..sr.start + space_head(self.src, &sr)));
+                        Builder::append(
+                            &mut segs,
+                            &mut col,
+                            " ",
+                            sf,
+                            SourceMap::Linear(sr.start..sr.start + space_head(self.src, &sr)),
+                        );
                     }
                     if w > avail {
                         // word longer than the line: hard-split by graphemes
@@ -286,16 +327,31 @@ impl<'a> Builder<'a> {
                         has_content = true;
                     }
                 }
-                Tok::SynthWord { text, anchor, flags: fl } => {
+                Tok::SynthWord {
+                    text,
+                    anchor,
+                    flags: fl,
+                } => {
                     let w = text.width() as u16;
                     let sp_w = pending_space.as_ref().map(|_| 1u16).unwrap_or(0);
                     if has_content && col + sp_w + w > self.width {
                         flush_line!();
                     }
                     if let Some((sr, sf)) = pending_space.take() {
-                        Builder::append(&mut segs, &mut col, " ", sf, SourceMap::Linear(sr.start..sr.start + space_head(self.src, &sr)));
+                        Builder::append(
+                            &mut segs,
+                            &mut col,
+                            " ",
+                            sf,
+                            SourceMap::Linear(sr.start..sr.start + space_head(self.src, &sr)),
+                        );
                     }
-                    let seg = Segment { col, text, flags: fl, source: SourceMap::Anchor(anchor) };
+                    let seg = Segment {
+                        col,
+                        text,
+                        flags: fl,
+                        source: SourceMap::Anchor(anchor),
+                    };
                     col += seg.width();
                     segs.push(seg);
                     has_content = true;
@@ -312,11 +368,17 @@ impl<'a> Builder<'a> {
         let mut first_line = true;
         let mut emitted = false;
         for span in &block.spans {
-            let SpanText::Verbatim = span.text else { continue };
+            let SpanText::Verbatim = span.text else {
+                continue;
+            };
             let mut pos = span.range.start;
             for line in self.src[span.range.clone()].split_inclusive('\n') {
                 let content = line.strip_suffix('\n').unwrap_or(line);
-                let prefix = if first_line { &first_prefix } else { &cont_prefix };
+                let prefix = if first_line {
+                    &first_prefix
+                } else {
+                    &cont_prefix
+                };
                 let mut segs = prefix.clone();
                 let mut col = segs.last().map(|s| s.end_col()).unwrap_or(0);
                 // clip to width, keeping the linear range in step
@@ -331,7 +393,13 @@ impl<'a> Builder<'a> {
                     end = pos + gi + g.len();
                 }
                 if !text.is_empty() {
-                    Builder::append(&mut segs, &mut col, &sanitize(&text), span.flags, SourceMap::Linear(pos..end));
+                    Builder::append(
+                        &mut segs,
+                        &mut col,
+                        &sanitize(&text),
+                        span.flags,
+                        SourceMap::Linear(pos..end),
+                    );
                 }
                 let anchor = line_anchor(&segs, pos);
                 self.push_line(bi, anchor, segs);
@@ -361,11 +429,15 @@ impl<'a> Builder<'a> {
     }
 
     fn table(&mut self, bi: usize, block: &Block) {
-        let BlockKind::Table { head, rows, .. } = &block.kind else { return };
+        let BlockKind::Table { head, rows, .. } = &block.kind else {
+            return;
+        };
         let (prefix, _) = self.prefix(block);
         let indent = prefix.last().map(|s| s.end_col()).unwrap_or(0);
         let anchor = block.range.start;
-        let ncols = head.len().max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
+        let ncols = head
+            .len()
+            .max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
         if ncols == 0 {
             return;
         }
@@ -433,7 +505,12 @@ impl<'a> Builder<'a> {
                             }
                             _ => SourceMap::Anchor(span.range.start),
                         };
-                        let seg = Segment { col, text: shown.clone(), flags: span.flags, source };
+                        let seg = Segment {
+                            col,
+                            text: shown.clone(),
+                            flags: span.flags,
+                            source,
+                        };
                         col += seg.width();
                         used += shown.width();
                         segs.push(seg);
@@ -461,7 +538,11 @@ impl<'a> Builder<'a> {
 
 /// Leading bytes of a whitespace run that display as the single wrap space.
 fn space_head(src: &str, range: &Range<usize>) -> usize {
-    src[range.clone()].graphemes(true).next().map(|g| g.len()).unwrap_or(range.len())
+    src[range.clone()]
+        .graphemes(true)
+        .next()
+        .map(|g| g.len())
+        .unwrap_or(range.len())
 }
 
 fn clip_graphemes(text: &str, max_width: usize) -> (String, usize) {
@@ -489,7 +570,11 @@ fn line_anchor(segs: &[Segment], fallback: usize) -> usize {
 
 pub fn layout(src: &str, blocks: &[Block], width: u16) -> Layout {
     let width = width.max(16);
-    let mut b = Builder { src, width, lines: Vec::new() };
+    let mut b = Builder {
+        src,
+        width,
+        lines: Vec::new(),
+    };
     for (bi, block) in blocks.iter().enumerate() {
         if bi > 0 {
             // block ranges may swallow trailing newlines/blank lines; the last
@@ -502,7 +587,11 @@ pub fn layout(src: &str, blocks: &[Block], width: u16) -> Layout {
                 .unwrap_or(prev.range.end)
                 .min(block.range.start);
             let gap = &src[prev_end..block.range.start];
-            let needed = if prev_end > 0 && src.as_bytes()[prev_end - 1] == b'\n' { 1 } else { 2 };
+            let needed = if prev_end > 0 && src.as_bytes()[prev_end - 1] == b'\n' {
+                1
+            } else {
+                2
+            };
             if gap.matches('\n').count() >= needed {
                 b.lines.push(VisualLine {
                     block: bi,
@@ -519,9 +608,16 @@ pub fn layout(src: &str, blocks: &[Block], width: u16) -> Layout {
         }
     }
     if b.lines.is_empty() {
-        b.lines.push(VisualLine { block: 0, anchor: 0, segments: Vec::new() });
+        b.lines.push(VisualLine {
+            block: 0,
+            anchor: 0,
+            segments: Vec::new(),
+        });
     }
-    Layout { lines: b.lines, width }
+    Layout {
+        lines: b.lines,
+        width,
+    }
 }
 
 // ---------------------------------------------------------------- mapping
@@ -589,7 +685,11 @@ impl Layout {
                     if col < seg.end_col() && col >= seg.col && prev_end.is_none() {
                         return *a;
                     }
-                    if line.segments.iter().all(|s| matches!(s.source, SourceMap::Anchor(_))) {
+                    if line
+                        .segments
+                        .iter()
+                        .all(|s| matches!(s.source, SourceMap::Anchor(_)))
+                    {
                         fallback = *a;
                     }
                 }
@@ -608,13 +708,17 @@ impl Layout {
     /// Source bytes of the visible grapheme whose cells end exactly at
     /// `col` on `row` — what Backspace removes.
     pub fn grapheme_ending_at(&self, src: &str, row: usize, col: u16) -> Option<Range<usize>> {
-        self.scan_row(src, row, |gcol, gw, range| (gcol + gw == col).then_some(range))
+        self.scan_row(src, row, |gcol, gw, range| {
+            (gcol + gw == col).then_some(range)
+        })
     }
 
     /// Source bytes of the visible grapheme covering `col` on `row` —
     /// what Delete removes.
     pub fn grapheme_at(&self, src: &str, row: usize, col: u16) -> Option<Range<usize>> {
-        self.scan_row(src, row, |gcol, gw, range| (gcol <= col && col < gcol + gw).then_some(range))
+        self.scan_row(src, row, |gcol, gw, range| {
+            (gcol <= col && col < gcol + gw).then_some(range)
+        })
     }
 
     fn scan_row<F>(&self, src: &str, row: usize, mut pick: F) -> Option<Range<usize>>
@@ -623,10 +727,13 @@ impl Layout {
     {
         let line = self.lines.get(row)?;
         for seg in &line.segments {
-            let SourceMap::Linear(r) = &seg.source else { continue };
+            let SourceMap::Linear(r) = &seg.source else {
+                continue;
+            };
             let mut gcol = seg.col;
-            for ((si, sg), dg) in
-                src[r.clone()].grapheme_indices(true).zip(seg.text.graphemes(true))
+            for ((si, sg), dg) in src[r.clone()]
+                .grapheme_indices(true)
+                .zip(seg.text.graphemes(true))
             {
                 let gw = dg.width().max(1) as u16;
                 let range = r.start + si..r.start + si + sg.len();

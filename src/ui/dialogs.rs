@@ -26,7 +26,11 @@ impl TextInput {
     pub fn new(value: impl Into<String>) -> Self {
         let value = value.into();
         let cursor = value.len();
-        TextInput { value, cursor, scroll: 0 }
+        TextInput {
+            value,
+            cursor,
+            scroll: 0,
+        }
     }
 
     /// Returns true if the action was consumed by the field.
@@ -116,7 +120,11 @@ pub enum ConfirmKind {
     /// Unsaved changes in the way of `after`: Save / Discard / Cancel.
     Discard { after: After },
     /// Save As target exists: Yes / No. `prev` restores the file dialog on No.
-    Overwrite { path: PathBuf, after: After, prev: Box<FileDialog> },
+    Overwrite {
+        path: PathBuf,
+        after: After,
+        prev: Box<FileDialog>,
+    },
 }
 
 impl ConfirmDialog {
@@ -124,14 +132,21 @@ impl ConfirmDialog {
         ConfirmDialog {
             title: "Unsaved Changes".into(),
             message: format!("{doc_name} has unsaved changes."),
-            buttons: vec![("Save".into(), 's'), ("Discard".into(), 'd'), ("Cancel".into(), 'c')],
+            buttons: vec![
+                ("Save".into(), 's'),
+                ("Discard".into(), 'd'),
+                ("Cancel".into(), 'c'),
+            ],
             sel: 0,
             kind: ConfirmKind::Discard { after },
         }
     }
 
     pub fn overwrite(path: PathBuf, after: After, prev: Box<FileDialog>) -> Self {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         ConfirmDialog {
             title: "Overwrite".into(),
             message: format!("{name} already exists. Overwrite?"),
@@ -263,8 +278,11 @@ impl FindDialog {
 
     pub fn cycle_focus(&mut self, back: bool) {
         use FindFocus::*;
-        let order: &[FindFocus] =
-            if self.with_replace { &[Query, Replace, Case, Buttons] } else { &[Query, Case, Buttons] };
+        let order: &[FindFocus] = if self.with_replace {
+            &[Query, Replace, Case, Buttons]
+        } else {
+            &[Query, Case, Buttons]
+        };
         let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
         let n = order.len();
         self.focus = order[if back { (i + n - 1) % n } else { (i + 1) % n }];
@@ -280,7 +298,11 @@ pub struct TableDialog {
 
 impl TableDialog {
     pub fn new() -> Self {
-        TableDialog { cols: TextInput::new("2"), rows: TextInput::new("2"), focus: 0 }
+        TableDialog {
+            cols: TextInput::new("2"),
+            rows: TextInput::new("2"),
+            focus: 0,
+        }
     }
 
     pub fn dims(&self) -> Option<(usize, usize)> {
@@ -341,7 +363,12 @@ pub fn draw_frame(
     title: &str,
 ) {
     let inner = (w - 2) as usize;
-    screen.print(x0, y0, &format!("┌{}┐", "─".repeat(inner)), theme.dialog_border);
+    screen.print(
+        x0,
+        y0,
+        &format!("┌{}┐", "─".repeat(inner)),
+        theme.dialog_border,
+    );
     if !title.is_empty() {
         let t = format!(" {title} ");
         let tx = x0 + 1 + ((inner.saturating_sub(t.chars().count())) / 2) as u16;
@@ -352,7 +379,12 @@ pub fn draw_frame(
         screen.fill(x0 + 1, y, x0 + w - 1, " ", theme.dialog);
         screen.print(x0 + w - 1, y, "│", theme.dialog_border);
     }
-    screen.print(x0, y0 + h - 1, &format!("└{}┘", "─".repeat(inner)), theme.dialog_border);
+    screen.print(
+        x0,
+        y0 + h - 1,
+        &format!("└{}┘", "─".repeat(inner)),
+        theme.dialog_border,
+    );
     // drop shadow: right two columns and bottom row
     for y in y0 + 1..y0 + h + 1 {
         screen.shade(x0 + w, y, theme.shadow);
@@ -371,10 +403,18 @@ fn draw_buttons(
     buttons: &[(String, char)],
     sel: usize,
 ) {
-    let total: usize = buttons.iter().map(|(l, _)| l.chars().count() + 6).sum::<usize>() - 2;
+    let total: usize = buttons
+        .iter()
+        .map(|(l, _)| l.chars().count() + 6)
+        .sum::<usize>()
+        - 2;
     let mut x = cx.saturating_sub((total / 2) as u16);
     for (i, (label, _)) in buttons.iter().enumerate() {
-        let style = if i == sel { theme.dialog_button_focus } else { theme.dialog_button };
+        let style = if i == sel {
+            theme.dialog_button_focus
+        } else {
+            theme.dialog_button
+        };
         let text = format!("[ {label} ]");
         x = screen.print(x, y, &text, style);
         x += 2;
@@ -400,10 +440,18 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
             let y0 = (sh.saturating_sub(h)) / 2;
             draw_frame(screen, theme, x0, y0, w, h, "About");
             for (i, line) in lines.iter().enumerate() {
-                let tx = x0 + 1 + ((w as usize - 2).saturating_sub(line.chars().count()) / 2) as u16;
+                let tx =
+                    x0 + 1 + ((w as usize - 2).saturating_sub(line.chars().count()) / 2) as u16;
                 screen.print(tx, y0 + 1 + i as u16, line, theme.dialog);
             }
-            draw_buttons(screen, theme, y0 + h - 2, x0 + w / 2, &[("OK".into(), 'o')], 0);
+            draw_buttons(
+                screen,
+                theme,
+                y0 + h - 2,
+                x0 + w / 2,
+                &[("OK".into(), 'o')],
+                0,
+            );
             None
         }
         Dialog::Confirm(c) => {
@@ -412,7 +460,8 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
             let x0 = (sw - w) / 2;
             let y0 = (sh.saturating_sub(h)) / 2;
             draw_frame(screen, theme, x0, y0, w, h, &c.title);
-            let mx = x0 + 1 + ((w as usize - 2).saturating_sub(c.message.chars().count()) / 2) as u16;
+            let mx =
+                x0 + 1 + ((w as usize - 2).saturating_sub(c.message.chars().count()) / 2) as u16;
             screen.print(mx, y0 + 2, &c.message, theme.dialog);
             draw_buttons(screen, theme, y0 + 4, x0 + w / 2, &c.buttons, c.sel);
             None
@@ -444,12 +493,19 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
             screen.print(x0 + 2, y0 + 1, &shown, theme.dialog);
 
             screen.print(x0 + 2, y0 + 2, "File name:", theme.dialog);
-            let cursor = f.input.draw(screen, x0 + 2, y0 + 3, w - 4, theme, !f.focus_list);
+            let cursor = f
+                .input
+                .draw(screen, x0 + 2, y0 + 3, w - 4, theme, !f.focus_list);
 
             // list frame
             let ly0 = y0 + 4;
             let inner = (w - 6) as usize;
-            screen.print(x0 + 2, ly0, &format!("┌{}┐", "─".repeat(inner)), theme.dialog_border);
+            screen.print(
+                x0 + 2,
+                ly0,
+                &format!("┌{}┐", "─".repeat(inner)),
+                theme.dialog_border,
+            );
             // keep selection in view
             if f.sel < f.scroll {
                 f.scroll = f.sel;
@@ -469,7 +525,11 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
                     } else {
                         theme.dialog
                     };
-                    let text = if *is_dir { format!("{name}{}", std::path::MAIN_SEPARATOR) } else { name.clone() };
+                    let text = if *is_dir {
+                        format!("{name}{}", std::path::MAIN_SEPARATOR)
+                    } else {
+                        name.clone()
+                    };
                     let clipped: String = text.chars().take(inner - 1).collect();
                     screen.fill(x0 + 3, y, x0 + 3 + inner as u16, " ", style);
                     screen.print(x0 + 3, y, &clipped, style);
@@ -500,12 +560,26 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
             draw_frame(screen, theme, x0, y0, w, h, title);
 
             screen.print(x0 + 2, y0 + 1, "Find what:", theme.dialog);
-            let qcur = f.query.draw(screen, x0 + 2, y0 + 2, w - 4, theme, f.focus == FindFocus::Query);
+            let qcur = f.query.draw(
+                screen,
+                x0 + 2,
+                y0 + 2,
+                w - 4,
+                theme,
+                f.focus == FindFocus::Query,
+            );
             let mut y = y0 + 3;
             let mut rcur = None;
             if f.with_replace {
                 screen.print(x0 + 2, y, "Replace with:", theme.dialog);
-                rcur = f.replace.draw(screen, x0 + 2, y + 1, w - 4, theme, f.focus == FindFocus::Replace);
+                rcur = f.replace.draw(
+                    screen,
+                    x0 + 2,
+                    y + 1,
+                    w - 4,
+                    theme,
+                    f.focus == FindFocus::Replace,
+                );
                 y += 2;
             }
             let case_style = if f.focus == FindFocus::Case {
@@ -516,9 +590,16 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
             let mark = if f.match_case { "×" } else { " " };
             screen.print(x0 + 2, y + 1, &format!("[{mark}] Match case"), case_style);
 
-            let sel = if f.focus == FindFocus::Buttons { f.button } else { usize::MAX };
-            let buttons: Vec<(String, char)> =
-                f.buttons().iter().map(|(l, c)| (l.to_string(), *c)).collect();
+            let sel = if f.focus == FindFocus::Buttons {
+                f.button
+            } else {
+                usize::MAX
+            };
+            let buttons: Vec<(String, char)> = f
+                .buttons()
+                .iter()
+                .map(|(l, c)| (l.to_string(), *c))
+                .collect();
             draw_buttons(screen, theme, y0 + h - 2, x0 + w / 2, &buttons, sel);
 
             match f.focus {

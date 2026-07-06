@@ -118,7 +118,10 @@ mod tests {
         let src = "url: \"http://x#y\"\n'a: b': v\n";
         let hls = kinds_at(src);
         assert!(hls.contains(&("url:".into(), Hl::YamlKey)));
-        assert!(!hls.iter().any(|(t, h)| *h == Hl::YamlComment && t.contains("#y")));
+        assert!(
+            !hls.iter()
+                .any(|(t, h)| *h == Hl::YamlComment && t.contains("#y"))
+        );
         // the quoted key's colon is inside quotes; the outer colon ends the key
         assert!(hls.contains(&("'a: b':".into(), Hl::YamlKey)));
     }

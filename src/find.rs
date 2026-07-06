@@ -3,7 +3,9 @@
 use std::ops::Range;
 
 fn matches_at(hay: &str, at: usize, needle: &str, match_case: bool) -> bool {
-    let Some(slice) = hay.get(at..) else { return false };
+    let Some(slice) = hay.get(at..) else {
+        return false;
+    };
     if match_case {
         return slice.starts_with(needle);
     }
