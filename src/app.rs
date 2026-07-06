@@ -868,6 +868,10 @@ impl App {
                 None => self.focus = Focus::Dialog(Dialog::Find(FindDialog::new(false, ""))),
             },
             Command::ToggleView => {
+                if is_yaml_path(self.path.as_deref()) {
+                    self.set_status("YAML files edit as markup only (no formatted view)");
+                    return;
+                }
                 self.view = match self.view {
                     ViewMode::Markup => ViewMode::Formatted,
                     ViewMode::Formatted => ViewMode::Markup,
@@ -972,6 +976,7 @@ impl App {
             Ok(()) => {
                 self.path = Some(path);
                 self.modified = false;
+                self.hl_version = u64::MAX; // adopting a path can change YAML/MD mode
                 self.set_status(format!("Saved {}", self.doc_name()));
                 self.do_after(after);
             }
@@ -1427,7 +1432,11 @@ impl App {
                     self.ensure_visible(w as usize, view_rows);
                 }
                 if self.hl_version != self.buffer.version() {
-                    self.highlights = highlight::highlights(self.buffer.text());
+                    self.highlights = if is_yaml_path(self.path.as_deref()) {
+                        crate::md::yaml::yaml_highlights(self.buffer.text(), 0..self.buffer.len())
+                    } else {
+                        highlight::highlights(self.buffer.text())
+                    };
                     self.hl_version = self.buffer.version();
                 }
                 self.draw_text_area(screen, 1, w, view_rows);
@@ -1474,9 +1483,13 @@ impl App {
                 line: line + 1,
                 col: col + 1,
                 modified: self.modified,
-                view_label: match self.view {
-                    ViewMode::Markup => "MARKUP",
-                    ViewMode::Formatted => "FORMATTED",
+                view_label: if is_yaml_path(self.path.as_deref()) {
+                    "YAML"
+                } else {
+                    match self.view {
+                        ViewMode::Markup => "MARKUP",
+                        ViewMode::Formatted => "FORMATTED",
+                    }
                 },
             },
         );
@@ -1568,6 +1581,13 @@ impl App {
     }
 }
 
+/// True when the file should be edited as YAML (no formatted view).
+fn is_yaml_path(path: Option<&std::path::Path>) -> bool {
+    path.and_then(|p| p.extension())
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"))
+}
+
 fn hl_style(theme: &Theme, hl: Hl) -> Style {
     match hl {
         Hl::Heading => theme.md.heading,
@@ -1583,6 +1603,8 @@ fn hl_style(theme: &Theme, hl: Hl) -> Style {
         Hl::Rule => theme.md.rule,
         Hl::Html => theme.md.html,
         Hl::Meta => theme.md.meta,
+        Hl::YamlKey => theme.md.yaml_key,
+        Hl::YamlComment => theme.md.yaml_comment,
     }
 }
 

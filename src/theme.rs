@@ -39,6 +39,8 @@ pub struct MdStyles {
     pub rule: Style,
     pub html: Style,
     pub meta: Style,
+    pub yaml_key: Style,
+    pub yaml_comment: Style,
 }
 
 /// Classic MS-DOS Edit look: grey on blue, grey chrome, red hotkeys.
@@ -72,6 +74,8 @@ pub const DOS_BLUE: Theme = Theme {
         rule: Style::new(Color::DarkGrey, Color::DarkBlue),
         html: Style::new(Color::DarkGrey, Color::DarkBlue),
         meta: Style::new(Color::Green, Color::DarkBlue),
+        yaml_key: Style::new(Color::Cyan, Color::DarkBlue).with(attr::BOLD),
+        yaml_comment: Style::new(Color::DarkGrey, Color::DarkBlue).with(attr::ITALIC),
     },
 };
 
@@ -106,6 +110,8 @@ pub const TERMINAL_NATIVE: Theme = Theme {
         rule: Style::new(Color::Reset, Color::Reset).with(attr::DIM),
         html: Style::new(Color::Reset, Color::Reset).with(attr::DIM),
         meta: Style::new(Color::Green, Color::Reset),
+        yaml_key: Style::new(Color::Cyan, Color::Reset).with(attr::BOLD),
+        yaml_comment: Style::new(Color::Reset, Color::Reset).with(attr::DIM | attr::ITALIC),
     },
 };
 

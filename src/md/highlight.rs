@@ -23,6 +23,8 @@ pub enum Hl {
     Rule,
     Html,
     Meta,
+    YamlKey,
+    YamlComment,
 }
 
 /// Highlight ranges in event order; apply sequentially so inner (later)
@@ -39,7 +41,11 @@ pub fn highlights(src: &str) -> Vec<(Range<usize>, Hl)> {
                 Tag::CodeBlock(_) => out.push((range, Hl::CodeBlock)),
                 Tag::Link { .. } | Tag::Image { .. } => out.push((range, Hl::Link)),
                 Tag::Table(_) => out.push((range, Hl::Table)),
-                Tag::MetadataBlock(_) => out.push((range, Hl::Meta)),
+                Tag::MetadataBlock(_) => {
+                    // flat meta base, then per-line YAML detail on top
+                    out.push((range.clone(), Hl::Meta));
+                    out.extend(crate::md::yaml::yaml_highlights(src, range));
+                }
                 Tag::HtmlBlock => out.push((range, Hl::Html)),
                 Tag::Item => {
                     // just the literal marker ("- ", "12. "), not the content
