@@ -230,6 +230,7 @@ mod tests {
         assert_eq!(end, 5);
         assert_eq!(s.sym_at(3, 0), "a");
         assert_eq!(s.sym_at(4, 0), "b");
+        assert_eq!(s.row_text(0), "   ab");
     }
 
     #[test]

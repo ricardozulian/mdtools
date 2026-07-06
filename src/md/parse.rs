@@ -49,8 +49,10 @@ impl Span {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListCtx {
     pub depth: usize,
-    /// The literal source marker ("- ", "3. "); Some only on the item's first block.
-    pub marker: Option<String>,
+    /// The literal source marker ("- ", "3. ").
+    pub marker: String,
+    /// True on the item's first block — the one that displays the marker.
+    pub first: bool,
     pub task: Option<bool>,
 }
 
@@ -167,9 +169,9 @@ impl<'a> Builder<'a> {
     fn list_ctx(&mut self) -> Option<ListCtx> {
         let depth = self.items.len().checked_sub(1)?;
         let item = self.items.last_mut()?;
-        let marker = item.fresh.then(|| item.marker.clone());
+        let first = item.fresh;
         item.fresh = false;
-        Some(ListCtx { depth, marker, task: item.task })
+        Some(ListCtx { depth, marker: item.marker.clone(), first, task: item.task })
     }
 
     fn start_block(&mut self, kind: BlockKind, start: usize) {
@@ -388,10 +390,10 @@ impl<'a> Builder<'a> {
                 }
             }
             TagEnd::TableCell => {
-                if let Some(t) = &mut self.table {
-                    if let Some(cell) = t.cur_cell.take() {
-                        t.cur_row.push(cell);
-                    }
+                if let Some(t) = &mut self.table
+                    && let Some(cell) = t.cur_cell.take()
+                {
+                    t.cur_row.push(cell);
                 }
             }
             TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
@@ -448,12 +450,13 @@ mod tests {
         let blocks = parse(src);
         assert_eq!(blocks.len(), 3);
         let l0 = blocks[0].list.as_ref().unwrap();
-        assert_eq!(l0.marker.as_deref(), Some("- "));
+        assert_eq!(l0.marker, "- ");
+        assert!(l0.first);
         assert_eq!(l0.depth, 0);
         let l1 = blocks[1].list.as_ref().unwrap();
         assert_eq!(l1.task, Some(true));
         let l2 = blocks[2].list.as_ref().unwrap();
-        assert_eq!(l2.marker.as_deref(), Some("1. "));
+        assert_eq!(l2.marker, "1. ");
         assert_eq!(texts(src, &blocks[2]), vec!["first"]);
     }
 

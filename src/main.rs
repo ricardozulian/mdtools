@@ -6,6 +6,7 @@ mod md;
 mod term;
 mod theme;
 mod ui;
+mod view;
 
 use std::io::{self, Write};
 use std::path::PathBuf;

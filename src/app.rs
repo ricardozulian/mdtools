@@ -15,6 +15,8 @@ use crate::theme::{self, Theme, DOS_BLUE, TERMINAL_NATIVE};
 use crate::ui::chrome::{self, StatusInfo};
 use crate::ui::dialogs::{self, After, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode};
 use crate::ui::menu::{self, Command, MenuState};
+use crate::view::formatted::Formatted;
+use crate::view::ViewMode;
 
 const TAB_STOP: usize = 4;
 
@@ -35,8 +37,9 @@ pub struct App {
     goal_col: Option<usize>,
     scroll_row: usize,
     scroll_col: usize,
-    /// Text-area height from the last draw; used by PageUp/PageDown.
+    /// Text-area size from the last draw; used by paging and re-layout.
     view_rows: usize,
+    view_cols: u16,
     pub modified: bool,
     pub path: Option<PathBuf>,
     crlf: bool,
@@ -47,6 +50,8 @@ pub struct App {
     /// Markup-view highlight ranges, cached per buffer version.
     highlights: Vec<(Range<usize>, Hl)>,
     hl_version: u64,
+    pub view: ViewMode,
+    formatted: Formatted,
 }
 
 impl App {
@@ -74,6 +79,7 @@ impl App {
             scroll_row: 0,
             scroll_col: 0,
             view_rows: 1,
+            view_cols: 80,
             modified: false,
             path,
             crlf,
@@ -83,6 +89,8 @@ impl App {
             status_msg,
             highlights: Vec::new(),
             hl_version: u64::MAX,
+            view: ViewMode::Markup,
+            formatted: Formatted::new(),
         })
     }
 
@@ -170,6 +178,20 @@ impl App {
     }
 
     fn handle_editor(&mut self, action: Action) {
+        // M4: the formatted view is read-only; editing arrives in M5
+        if self.view == ViewMode::Formatted
+            && matches!(
+                action,
+                Action::Insert(_)
+                    | Action::Enter
+                    | Action::Tab
+                    | Action::Backspace
+                    | Action::Delete
+            )
+        {
+            self.set_status("Formatted view is read-only for now — Ctrl+W switches to Markup");
+            return;
+        }
         match action {
             Action::None | Action::Resize(..) => {}
             Action::Insert(c) => {
@@ -214,7 +236,7 @@ impl App {
             Action::Cut | Action::Copy | Action::Paste => {
                 self.set_status("Clipboard: coming soon")
             }
-            Action::ToggleView => self.set_status("Formatted view: coming soon"),
+            Action::ToggleView => self.execute(Command::ToggleView),
         }
     }
 
@@ -461,7 +483,14 @@ impl App {
             Command::Cut | Command::Copy | Command::Paste => {
                 self.set_status("Clipboard: coming soon")
             }
-            Command::ToggleView => self.set_status("Formatted view: coming soon"),
+            Command::ToggleView => {
+                self.view = match self.view {
+                    ViewMode::Markup => ViewMode::Formatted,
+                    ViewMode::Formatted => ViewMode::Markup,
+                };
+                self.history.break_group();
+                self.goal_col = None;
+            }
             Command::ThemeToggle => {
                 self.theme = if self.theme.name == DOS_BLUE.name { &TERMINAL_NATIVE } else { &DOS_BLUE };
                 config::save(&Config { theme: Some(self.theme.name.to_string()) });
@@ -606,6 +635,10 @@ impl App {
             }
             self.anchor = None;
         }
+        if self.view == ViewMode::Formatted {
+            self.move_formatted(motion);
+            return;
+        }
         match motion {
             Motion::Left => {
                 self.cursor = self.buffer.prev_grapheme(self.cursor);
@@ -656,6 +689,80 @@ impl App {
         }
     }
 
+    /// Caret movement in the formatted view: row/column based on the
+    /// layout, stepping only through reachable (visible) positions.
+    fn move_formatted(&mut self, motion: Motion) {
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        let src_len = self.buffer.len();
+        match motion {
+            Motion::Left => {
+                self.cursor = self.formatted.prev_caret(&self.buffer, self.cursor);
+                self.goal_col = None;
+            }
+            Motion::Right => {
+                self.cursor = self.formatted.next_caret(&self.buffer, self.cursor);
+                self.goal_col = None;
+            }
+            Motion::WordLeft => {
+                let target = self.buffer.prev_word(self.cursor);
+                let snapped = self.formatted.snap(&self.buffer, target);
+                self.cursor = if snapped < self.cursor {
+                    snapped
+                } else {
+                    self.formatted.prev_caret(&self.buffer, self.cursor)
+                };
+                self.goal_col = None;
+            }
+            Motion::WordRight => {
+                let target = self.buffer.next_word(self.cursor);
+                let snapped = self.formatted.snap(&self.buffer, target);
+                self.cursor = if snapped > self.cursor {
+                    snapped
+                } else {
+                    self.formatted.next_caret(&self.buffer, self.cursor)
+                };
+                self.goal_col = None;
+            }
+            Motion::Home => {
+                let (row, _) = self.formatted.visual_of(self.buffer.text(), self.cursor);
+                self.cursor = self.formatted.offset_at(self.buffer.text(), row, 0);
+                self.goal_col = None;
+            }
+            Motion::End => {
+                let (row, _) = self.formatted.visual_of(self.buffer.text(), self.cursor);
+                self.cursor = self.formatted.offset_at(self.buffer.text(), row, u16::MAX);
+                self.goal_col = None;
+            }
+            Motion::DocHome => {
+                self.cursor = self.formatted.snap(&self.buffer, 0);
+                self.goal_col = None;
+            }
+            Motion::DocEnd => {
+                self.cursor = self.formatted.snap(&self.buffer, src_len);
+                self.goal_col = None;
+            }
+            Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown => {
+                let (row, col) = self.formatted.visual_of(self.buffer.text(), self.cursor);
+                let goal = self.goal_col.unwrap_or(col as usize);
+                let delta: isize = match motion {
+                    Motion::Up => -1,
+                    Motion::Down => 1,
+                    Motion::PageUp => -(self.view_rows.max(1) as isize),
+                    _ => self.view_rows.max(1) as isize,
+                };
+                if matches!(motion, Motion::PageUp) {
+                    self.formatted.scroll = self.formatted.scroll.saturating_sub(delta.unsigned_abs());
+                } else if matches!(motion, Motion::PageDown) {
+                    self.formatted.scroll += delta as usize;
+                }
+                let max_row = self.formatted.line_count().saturating_sub(1) as isize;
+                let target = (row as isize + delta).clamp(0, max_row) as usize;
+                self.cursor = self.formatted.offset_at(self.buffer.text(), target, goal as u16);
+                self.goal_col = Some(goal);
+            }
+        }
+    }
+
     fn move_vertical(&mut self, delta: isize) {
         let line = self.buffer.line_of(self.cursor);
         let vcol = self
@@ -693,19 +800,48 @@ impl App {
         }
         let view_rows = (h - 2) as usize;
         self.view_rows = view_rows;
-        self.ensure_visible(w as usize, view_rows);
-
-        if self.hl_version != self.buffer.version() {
-            self.highlights = highlight::highlights(self.buffer.text());
-            self.hl_version = self.buffer.version();
-        }
+        self.view_cols = w;
 
         let open_menu = match &self.focus {
             Focus::Menu(ms) => Some(ms.open),
             _ => None,
         };
         chrome::draw_menubar(screen, self.theme, open_menu);
-        self.draw_text_area(screen, 1, w, view_rows);
+
+        // editor caret screen position (None when scrolled out of view)
+        let caret = match self.view {
+            ViewMode::Markup => {
+                self.ensure_visible(w as usize, view_rows);
+                if self.hl_version != self.buffer.version() {
+                    self.highlights = highlight::highlights(self.buffer.text());
+                    self.hl_version = self.buffer.version();
+                }
+                self.draw_text_area(screen, 1, w, view_rows);
+                let line = self.buffer.line_of(self.cursor);
+                let col =
+                    visual_col(self.buffer.line(line), self.cursor - self.buffer.line_start(line));
+                let row = line as isize - self.scroll_row as isize;
+                let x = col as isize - self.scroll_col as isize;
+                ((0..view_rows as isize).contains(&row) && (0..w as isize).contains(&x))
+                    .then(|| (x as u16, row as u16 + 1))
+            }
+            ViewMode::Formatted => {
+                self.formatted.ensure(&self.buffer, w);
+                self.formatted.ensure_visible(self.buffer.text(), self.cursor, view_rows);
+                self.formatted.draw(
+                    screen,
+                    self.theme,
+                    self.buffer.text(),
+                    self.sel_range(),
+                    1,
+                    view_rows,
+                );
+                let (row, col) = self.formatted.visual_of(self.buffer.text(), self.cursor);
+                let vrow = row as isize - self.formatted.scroll as isize;
+                ((0..view_rows as isize).contains(&vrow) && col < w)
+                    .then(|| (col, vrow as u16 + 1))
+            }
+        };
 
         let line = self.buffer.line_of(self.cursor);
         let col = visual_col(self.buffer.line(line), self.cursor - self.buffer.line_start(line));
@@ -722,21 +858,16 @@ impl App {
                 line: line + 1,
                 col: col + 1,
                 modified: self.modified,
-                view_label: "MARKUP",
+                view_label: match self.view {
+                    ViewMode::Markup => "MARKUP",
+                    ViewMode::Formatted => "FORMATTED",
+                },
             },
         );
 
         // hardware cursor: editor caret, dialog field caret, or hidden
         match &mut self.focus {
-            Focus::Editor => {
-                let row = line as isize - self.scroll_row as isize;
-                let x = col as isize - self.scroll_col as isize;
-                if (0..view_rows as isize).contains(&row) && (0..w as isize).contains(&x) {
-                    screen.set_cursor(Some((x as u16, row as u16 + 1)));
-                } else {
-                    screen.set_cursor(None);
-                }
-            }
+            Focus::Editor => screen.set_cursor(caret),
             Focus::Menu(ms) => {
                 let theme = self.theme;
                 menu::draw_dropdown(screen, theme, ms, theme.name);
