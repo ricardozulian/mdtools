@@ -2432,6 +2432,30 @@ mod tests {
     }
 
     #[test]
+    fn bold_toggle_twice_round_trips_in_both_views() {
+        // markup view: Ctrl+B keeps the selection, so a second press undoes
+        let mut a = app_with("hello world");
+        a.anchor = Some(0);
+        a.cursor = 5;
+        a.handle(Action::Bold);
+        assert_eq!(a.buffer.text(), "**hello** world");
+        a.handle(Action::Bold); // selection auto-follows the word
+        assert_eq!(a.buffer.text(), "hello world");
+        a.handle(Action::Bold);
+        assert_eq!(a.buffer.text(), "**hello** world");
+
+        // formatted view, including a selection whose left edge resolves
+        // before the delimiters (boundary rule)
+        let mut a = fmt_app("**hello** world");
+        a.anchor = Some(0); // canonical "left of the run" offset
+        a.cursor = 7;
+        a.handle(Action::Bold);
+        assert_eq!(a.buffer.text(), "hello world");
+        a.handle(Action::Bold);
+        assert_eq!(a.buffer.text(), "**hello** world");
+    }
+
+    #[test]
     fn bold_on_inner_text_of_bold_run_unbolds() {
         let mut a = app_with("**hello** world");
         a.anchor = Some(2);
