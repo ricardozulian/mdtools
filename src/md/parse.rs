@@ -56,6 +56,24 @@ pub struct ListCtx {
     pub task: Option<bool>,
 }
 
+impl ListCtx {
+    /// What the marker looks like on screen: bullets become "• ",
+    /// ordered markers stay literal, task items append their checkbox.
+    pub fn display_marker(&self) -> String {
+        let mut marker = if self.marker.trim_end().len() == 1
+            && matches!(self.marker.as_bytes()[0], b'-' | b'*' | b'+')
+        {
+            "• ".to_string()
+        } else {
+            self.marker.clone()
+        };
+        if let Some(checked) = self.task {
+            marker.push_str(if checked { "[×] " } else { "[ ] " });
+        }
+        marker
+    }
+}
+
 pub type CellSpans = Vec<Span>;
 
 #[derive(Debug, Clone, PartialEq)]

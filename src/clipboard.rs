@@ -1,0 +1,81 @@
+//! System clipboard only — the editor never keeps its own clipboard ring.
+//! `arboard` talks to the OS; over SSH (or when arboard can't initialize)
+//! we fall back to the OSC 52 escape sequence, which asks the *local*
+//! terminal emulator to set the local clipboard.
+
+use std::io::Write;
+
+enum Backend {
+    Arboard(Box<arboard::Clipboard>),
+    Osc52,
+}
+
+pub struct Clipboard {
+    backend: Backend,
+}
+
+impl Clipboard {
+    pub fn new() -> Self {
+        let force_osc52 = std::env::var_os("SSH_TTY").is_some()
+            || std::env::var_os("SSH_CONNECTION").is_some();
+        let backend = if force_osc52 {
+            Backend::Osc52
+        } else {
+            match arboard::Clipboard::new() {
+                Ok(c) => Backend::Arboard(Box::new(c)),
+                Err(_) => Backend::Osc52,
+            }
+        };
+        Clipboard { backend }
+    }
+
+    pub fn get(&mut self) -> Option<String> {
+        match &mut self.backend {
+            Backend::Arboard(c) => c.get_text().ok(),
+            // OSC 52 reads need terminal support+permission almost nobody
+            // grants; paste over SSH via the terminal's own paste instead
+            Backend::Osc52 => None,
+        }
+    }
+
+    /// Returns a human-readable error on failure.
+    pub fn set(&mut self, text: &str) -> Result<(), String> {
+        match &mut self.backend {
+            Backend::Arboard(c) => c.set_text(text.to_string()).map_err(|e| e.to_string()),
+            Backend::Osc52 => {
+                let mut out = std::io::stdout();
+                write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes())).map_err(|e| e.to_string())?;
+                out.flush().map_err(|e| e.to_string())
+            }
+        }
+    }
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = u32::from_be_bytes([0, b[0], b[1], b[2]]);
+        out.push(B64[(n >> 18 & 63) as usize] as char);
+        out.push(B64[(n >> 12 & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { B64[(n >> 6 & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { B64[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_encodes_rfc4648_vectors() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+}

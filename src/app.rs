@@ -6,7 +6,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::buffer::TextBuffer;
+use crate::clipboard::Clipboard;
 use crate::config::{self, Config};
+use crate::find;
 use crate::history::History;
 use crate::md::highlight::{self, Hl};
 use crate::md::parse::BlockKind;
@@ -14,8 +16,10 @@ use crate::term::input::{Action, Motion};
 use crate::term::screen::{Screen, Style};
 use crate::theme::{self, Theme, DOS_BLUE, TERMINAL_NATIVE};
 use crate::ui::chrome::{self, StatusInfo};
-use crate::ui::dialogs::{self, After, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode};
-use crate::ui::menu::{self, Command, MenuState};
+use crate::ui::dialogs::{
+    self, After, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode, FindDialog, FindFocus,
+};
+use crate::ui::menu::{self, Command, DropdownHit, MenuState};
 use crate::view::formatted::Formatted;
 use crate::view::ViewMode;
 
@@ -53,6 +57,11 @@ pub struct App {
     hl_version: u64,
     pub view: ViewMode,
     formatted: Formatted,
+    clipboard: Clipboard,
+    pub last_search: Option<(String, bool)>,
+    /// False right after wheel scrolling so the viewport doesn't snap
+    /// back to the caret on the next draw.
+    follow_cursor: bool,
 }
 
 impl App {
@@ -92,6 +101,9 @@ impl App {
             hl_version: u64::MAX,
             view: ViewMode::Markup,
             formatted: Formatted::new(),
+            clipboard: Clipboard::new(),
+            last_search: None,
+            follow_cursor: true,
         })
     }
 
@@ -170,6 +182,8 @@ impl App {
 
     pub fn handle(&mut self, action: Action) {
         self.status_msg = None;
+        self.follow_cursor =
+            !matches!(action, Action::Wheel(_) | Action::None | Action::Resize(..));
         let focus = std::mem::replace(&mut self.focus, Focus::Editor);
         match focus {
             Focus::Editor => self.handle_editor(action),
@@ -248,10 +262,286 @@ impl App {
                     self.focus = Focus::Menu(MenuState::new(i));
                 }
             }
-            Action::Cut | Action::Copy | Action::Paste => {
-                self.set_status("Clipboard: coming soon")
-            }
+            Action::Cut => self.do_cut(),
+            Action::Copy => self.do_copy(),
+            Action::Paste => self.do_paste(),
+            Action::Find => self.execute(Command::Find),
+            Action::ReplaceDlg => self.execute(Command::Replace),
+            Action::FindNext => self.execute(Command::FindNext),
             Action::ToggleView => self.execute(Command::ToggleView),
+            Action::Click { x, y, select } => self.editor_click(x, y, select),
+            Action::Drag { x, y } => self.editor_drag(x, y),
+            Action::Wheel(d) => self.wheel(d),
+        }
+    }
+
+    // ------------------------------------------------------------ mouse
+
+    /// Buffer offset under a screen cell in the text area.
+    fn offset_at_screen(&mut self, x: u16, y: u16) -> usize {
+        let row = y.saturating_sub(1) as usize;
+        match self.view {
+            ViewMode::Markup => {
+                let line = (self.scroll_row + row).min(self.buffer.line_count() - 1);
+                self.buffer.line_start(line)
+                    + offset_at_visual_col(self.buffer.line(line), self.scroll_col + x as usize)
+            }
+            ViewMode::Formatted => {
+                self.formatted.ensure(&self.buffer, self.view_cols);
+                self.formatted.offset_at(self.buffer.text(), self.formatted.scroll + row, x)
+            }
+        }
+    }
+
+    fn editor_click(&mut self, x: u16, y: u16, select: bool) {
+        if y == 0 {
+            if let Some(i) = menu::title_at(x) {
+                self.focus = Focus::Menu(MenuState::new(i));
+            }
+            return;
+        }
+        if y as usize > self.view_rows {
+            return; // status bar
+        }
+        self.history.break_group();
+        let old = self.cursor;
+        let offset = self.offset_at_screen(x, y);
+        if select {
+            if self.anchor.is_none() {
+                self.anchor = Some(old);
+            }
+        } else {
+            // seed the anchor so a following drag extends from here
+            self.anchor = Some(offset);
+        }
+        self.cursor = offset;
+        self.goal_col = None;
+    }
+
+    fn editor_drag(&mut self, x: u16, y: u16) {
+        if y == 0 || y as usize > self.view_rows {
+            return;
+        }
+        if self.anchor.is_none() {
+            self.anchor = Some(self.cursor);
+        }
+        self.cursor = self.offset_at_screen(x, y);
+        self.goal_col = None;
+    }
+
+    fn wheel(&mut self, delta: i16) {
+        match self.view {
+            ViewMode::Markup => {
+                let max = self.buffer.line_count().saturating_sub(1);
+                self.scroll_row =
+                    (self.scroll_row as isize + delta as isize).clamp(0, max as isize) as usize;
+            }
+            ViewMode::Formatted => {
+                self.formatted.ensure(&self.buffer, self.view_cols);
+                let max = self.formatted.line_count().saturating_sub(1);
+                self.formatted.scroll = (self.formatted.scroll as isize + delta as isize)
+                    .clamp(0, max as isize) as usize;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ clipboard
+
+    /// The selection as the user sees it: raw source in markup view,
+    /// clean display text in formatted view.
+    fn selection_text(&mut self, sel: &Range<usize>) -> String {
+        match self.view {
+            ViewMode::Markup => self.buffer.text()[sel.clone()].to_string(),
+            ViewMode::Formatted => self.formatted_clean_text(sel),
+        }
+    }
+
+    fn formatted_clean_text(&mut self, sel: &Range<usize>) -> String {
+        use crate::md::parse::SpanText;
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        let src = self.buffer.text();
+        let mut out = String::new();
+        let mut first = true;
+        for b in &self.formatted.blocks {
+            let hits = b.range.start < sel.end && sel.start < b.range.end;
+            if !hits {
+                continue;
+            }
+            if !first {
+                out.push('\n');
+            }
+            first = false;
+            if let Some(l) = &b.list
+                && l.first
+                && sel.start <= b.range.start
+            {
+                out.push_str(&l.display_marker());
+            }
+            if let BlockKind::Table { head, rows, .. } = &b.kind {
+                let cell_text = |cell: &[crate::md::parse::Span]| -> String {
+                    cell.iter().map(|s| s.display(src)).collect()
+                };
+                let mut lines: Vec<String> = Vec::new();
+                if !head.is_empty() {
+                    lines.push(head.iter().map(|c| cell_text(c)).collect::<Vec<_>>().join("\t"));
+                }
+                for row in rows {
+                    lines.push(row.iter().map(|c| cell_text(c)).collect::<Vec<_>>().join("\t"));
+                }
+                out.push_str(&lines.join("\n"));
+                continue;
+            }
+            for span in &b.spans {
+                match &span.text {
+                    SpanText::Verbatim => {
+                        let start = span.range.start.max(sel.start);
+                        let end = span.range.end.min(sel.end);
+                        if start < end {
+                            out.push_str(&src[start..end]);
+                        }
+                    }
+                    SpanText::Synthetic(s) => {
+                        if sel.contains(&span.range.start) {
+                            out.push_str(s);
+                        }
+                    }
+                    SpanText::LineBreak => {
+                        if sel.contains(&span.range.start) {
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn do_copy(&mut self) {
+        let Some(sel) = self.sel_range() else {
+            self.set_status("Nothing selected");
+            return;
+        };
+        let text = self.selection_text(&sel);
+        match self.clipboard.set(&text) {
+            Ok(()) => self.set_status("Copied to clipboard"),
+            Err(e) => self.set_status(format!("Copy failed: {e}")),
+        }
+    }
+
+    fn do_cut(&mut self) {
+        let Some(sel) = self.sel_range() else {
+            self.set_status("Nothing selected");
+            return;
+        };
+        if self.view == ViewMode::Formatted {
+            self.formatted.ensure(&self.buffer, self.view_cols);
+            if !self.fmt_sel_editable(&sel) {
+                self.fmt_hint();
+                return;
+            }
+        }
+        let text = self.selection_text(&sel);
+        match self.clipboard.set(&text) {
+            Ok(()) => {
+                self.history.break_group();
+                self.apply_edit(sel, "");
+                self.set_status("Cut to clipboard");
+            }
+            Err(e) => self.set_status(format!("Cut failed: {e}")),
+        }
+    }
+
+    fn do_paste(&mut self) {
+        match self.clipboard.get() {
+            Some(t) => {
+                let t = t.replace("\r\n", "\n").replace('\r', "\n");
+                match self.view {
+                    ViewMode::Markup => self.insert_text(&t),
+                    ViewMode::Formatted => self.formatted_insert(t),
+                }
+            }
+            None => self.set_status("Clipboard is empty or unavailable"),
+        }
+    }
+
+    // ------------------------------------------------------------ find/replace
+
+    /// Select the next match after the caret/selection; true when found.
+    fn do_find(&mut self, query: &str, match_case: bool) -> bool {
+        let from = match self.sel_range() {
+            Some(s) => self.buffer.next_grapheme(s.start),
+            None => self.cursor,
+        };
+        match find::find_next(self.buffer.text(), query, from, match_case) {
+            Some(r) => {
+                self.anchor = Some(r.start);
+                self.cursor = r.end;
+                self.history.break_group();
+                true
+            }
+            None => {
+                self.set_status(format!("\"{query}\" not found"));
+                false
+            }
+        }
+    }
+
+    fn selection_matches(&self, query: &str, match_case: bool) -> bool {
+        let Some(sel) = self.sel_range() else { return false };
+        let text = &self.buffer.text()[sel];
+        if match_case {
+            text == query
+        } else {
+            text.chars().count() == query.chars().count()
+                && text
+                    .chars()
+                    .zip(query.chars())
+                    .all(|(a, b)| a == b || a.to_lowercase().eq(b.to_lowercase()))
+        }
+    }
+
+    fn find_activate(&mut self, mut f: FindDialog, button: usize) {
+        let query = f.query.value.clone();
+        let replacement = f.replace.value.clone();
+        let match_case = f.match_case;
+        if query.is_empty() {
+            f.focus = FindFocus::Query;
+            self.focus = Focus::Dialog(Dialog::Find(f));
+            return;
+        }
+        self.last_search = Some((query.clone(), match_case));
+        match button {
+            0 => {
+                let found = self.do_find(&query, match_case);
+                if f.with_replace || !found {
+                    self.focus = Focus::Dialog(Dialog::Find(f));
+                }
+            }
+            1 => {
+                if self.selection_matches(&query, match_case) {
+                    let sel = self.sel_range().unwrap();
+                    self.history.break_group();
+                    self.apply_edit(sel, &replacement);
+                }
+                self.do_find(&query, match_case);
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            2 => {
+                let mut count = 0usize;
+                let mut pos = 0usize;
+                while let Some(r) = find::find_next(self.buffer.text(), &query, pos, match_case) {
+                    if r.start < pos {
+                        break; // wrapped around
+                    }
+                    self.history.break_group();
+                    self.apply_edit(r.clone(), &replacement);
+                    pos = r.start + replacement.len();
+                    count += 1;
+                }
+                self.set_status(format!("Replaced {count} occurrence(s)"));
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            _ => {}
         }
     }
 
@@ -296,6 +586,25 @@ impl App {
                 }
                 // same menu: toggle closed
             }
+            Action::Click { x, y, .. } => {
+                if y == 0 {
+                    match menu::title_at(x) {
+                        Some(i) if i != ms.open => self.focus = Focus::Menu(MenuState::new(i)),
+                        _ => {} // same title or empty bar: close
+                    }
+                    return;
+                }
+                match menu::dropdown_hit(&ms, self.theme.name, x, y) {
+                    DropdownHit::Item(i) => {
+                        ms.sel = i;
+                        if let Some(cmd) = ms.selected_cmd() {
+                            self.execute(cmd);
+                        }
+                    }
+                    DropdownHit::Inside => self.focus = Focus::Menu(ms),
+                    DropdownHit::Outside => {} // click away closes
+                }
+            }
             _ => self.focus = Focus::Menu(ms), // ignore, stay open
         }
     }
@@ -308,6 +617,54 @@ impl App {
             },
             Dialog::Confirm(c) => self.handle_confirm(c, action),
             Dialog::File(f) => self.handle_file_dialog(f, action),
+            Dialog::Find(f) => self.handle_find_dialog(f, action),
+        }
+    }
+
+    fn handle_find_dialog(&mut self, mut f: FindDialog, action: Action) {
+        match action {
+            Action::Escape => {}
+            Action::Tab => {
+                f.cycle_focus(false);
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            Action::Move { motion: Motion::Up, .. } => {
+                f.cycle_focus(true);
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            Action::Move { motion: Motion::Down, .. } => {
+                f.cycle_focus(false);
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            Action::Move { motion: Motion::Left, .. } if f.focus == FindFocus::Buttons => {
+                let n = f.buttons().len();
+                f.button = (f.button + n - 1) % n;
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            Action::Move { motion: Motion::Right, .. } if f.focus == FindFocus::Buttons => {
+                f.button = (f.button + 1) % f.buttons().len();
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            Action::Insert(' ') if f.focus == FindFocus::Case => {
+                f.match_case = !f.match_case;
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
+            Action::Enter => {
+                let button = if f.focus == FindFocus::Buttons { f.button } else { 0 };
+                self.find_activate(f, button);
+            }
+            other => {
+                match f.focus {
+                    FindFocus::Query => {
+                        f.query.handle(other);
+                    }
+                    FindFocus::Replace => {
+                        f.replace.handle(other);
+                    }
+                    _ => {}
+                }
+                self.focus = Focus::Dialog(Dialog::Find(f));
+            }
         }
     }
 
@@ -495,9 +852,21 @@ impl App {
             Command::Undo => self.undo(),
             Command::Redo => self.redo(),
             Command::SelectAll => self.select_all(),
-            Command::Cut | Command::Copy | Command::Paste => {
-                self.set_status("Clipboard: coming soon")
+            Command::Cut => self.do_cut(),
+            Command::Copy => self.do_copy(),
+            Command::Paste => self.do_paste(),
+            Command::Find => {
+                self.focus = Focus::Dialog(Dialog::Find(FindDialog::new(false, "")));
             }
+            Command::Replace => {
+                self.focus = Focus::Dialog(Dialog::Find(FindDialog::new(true, "")));
+            }
+            Command::FindNext => match self.last_search.clone() {
+                Some((query, case)) => {
+                    self.do_find(&query, case);
+                }
+                None => self.focus = Focus::Dialog(Dialog::Find(FindDialog::new(false, ""))),
+            },
             Command::ToggleView => {
                 self.view = match self.view {
                     ViewMode::Markup => ViewMode::Formatted,
@@ -1054,7 +1423,9 @@ impl App {
         // editor caret screen position (None when scrolled out of view)
         let caret = match self.view {
             ViewMode::Markup => {
-                self.ensure_visible(w as usize, view_rows);
+                if self.follow_cursor {
+                    self.ensure_visible(w as usize, view_rows);
+                }
                 if self.hl_version != self.buffer.version() {
                     self.highlights = highlight::highlights(self.buffer.text());
                     self.hl_version = self.buffer.version();
@@ -1070,7 +1441,9 @@ impl App {
             }
             ViewMode::Formatted => {
                 self.formatted.ensure(&self.buffer, w);
-                self.formatted.ensure_visible(self.buffer.text(), self.cursor, view_rows);
+                if self.follow_cursor {
+                    self.formatted.ensure_visible(self.buffer.text(), self.cursor, view_rows);
+                }
                 self.formatted.draw(
                     screen,
                     self.theme,
@@ -1457,5 +1830,85 @@ mod tests {
         a.handle(Action::Insert('h'));
         a.handle(Action::Insert('i'));
         assert_eq!(a.buffer.text(), "hi");
+    }
+
+    // -------------------------------------------------- M6: copy/find/mouse
+
+    #[test]
+    fn formatted_copy_strips_syntax_markup_copy_keeps_it() {
+        let src = "some **bold** text\n";
+        let mut a = fmt_app(src);
+        let sel = 0..src.len() - 1;
+        assert_eq!(a.formatted_clean_text(&sel), "some bold text");
+        a.view = ViewMode::Markup;
+        assert_eq!(a.selection_text(&sel), "some **bold** text");
+    }
+
+    #[test]
+    fn formatted_copy_includes_bullet_as_seen() {
+        let src = "- item one\n- item two\n";
+        let mut a = fmt_app(src);
+        let sel = 0..src.len() - 1;
+        assert_eq!(a.formatted_clean_text(&sel), "• item one\n• item two");
+    }
+
+    #[test]
+    fn find_dialog_selects_match_and_f3_repeats() {
+        let mut a = app_with("alpha beta alpha\n");
+        a.execute(Command::Find);
+        assert!(matches!(a.focus, Focus::Dialog(Dialog::Find(_))));
+        for c in "alpha".chars() {
+            a.handle(Action::Insert(c));
+        }
+        a.handle(Action::Enter);
+        assert_eq!(a.sel_range(), Some(0..5));
+        assert!(matches!(a.focus, Focus::Editor), "find dialog closes on success");
+        a.handle(Action::FindNext);
+        assert_eq!(a.sel_range(), Some(11..16));
+        a.handle(Action::FindNext); // wraps
+        assert_eq!(a.sel_range(), Some(0..5));
+    }
+
+    #[test]
+    fn replace_all_replaces_and_reports() {
+        let mut a = app_with("x foo y foo z\n");
+        let mut f = FindDialog::new(true, "foo");
+        f.replace = dialogs::TextInput::new("bar");
+        a.find_activate(f, 2); // Replace All
+        assert_eq!(a.buffer.text(), "x bar y bar z\n");
+        a.handle(Action::Escape); // close dialog
+        a.handle(Action::Undo);
+        assert_eq!(a.buffer.text(), "x bar y foo z\n");
+    }
+
+    #[test]
+    fn click_positions_cursor_and_drag_selects() {
+        let mut a = app_with("hello\nworld\n");
+        a.view_rows = 10;
+        a.handle(Action::Click { x: 2, y: 1, select: false });
+        assert_eq!(a.cursor, 2);
+        assert_eq!(a.sel_range(), None); // zero-width seed
+        a.handle(Action::Drag { x: 3, y: 2 });
+        assert_eq!(a.cursor, 9); // 'l' of world
+        assert_eq!(a.sel_range(), Some(2..9));
+    }
+
+    #[test]
+    fn click_on_menubar_opens_menu() {
+        let mut a = app_with("");
+        a.view_rows = 10;
+        a.handle(Action::Click { x: 2, y: 0, select: false }); // "File"
+        assert!(matches!(a.focus, Focus::Menu(_)));
+    }
+
+    #[test]
+    fn wheel_scrolls_without_moving_cursor() {
+        let text = (0..50).map(|i| format!("line {i}\n")).collect::<String>();
+        let mut a = app_with(&text);
+        a.view_rows = 10;
+        a.handle(Action::Wheel(3));
+        assert_eq!(a.scroll_row, 3);
+        assert_eq!(a.cursor, 0);
+        assert!(!a.follow_cursor);
     }
 }

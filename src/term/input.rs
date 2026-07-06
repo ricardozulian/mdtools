@@ -1,4 +1,6 @@
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Motion {
@@ -38,12 +40,35 @@ pub enum Action {
     Quit,
     Escape,
     Resize(u16, u16),
+    Find,
+    ReplaceDlg,
+    FindNext,
+    /// Left button press; select extends the selection (Shift+click)
+    Click { x: u16, y: u16, select: bool },
+    Drag { x: u16, y: u16 },
+    /// Positive scrolls down
+    Wheel(i16),
 }
 
 pub fn translate(ev: &Event) -> Action {
     match ev {
         Event::Resize(w, h) => Action::Resize(*w, *h),
         Event::Key(k) if k.kind != KeyEventKind::Release => translate_key(k),
+        Event::Mouse(m) => translate_mouse(m),
+        _ => Action::None,
+    }
+}
+
+fn translate_mouse(m: &MouseEvent) -> Action {
+    match m.kind {
+        MouseEventKind::Down(MouseButton::Left) => Action::Click {
+            x: m.column,
+            y: m.row,
+            select: m.modifiers.contains(KeyModifiers::SHIFT),
+        },
+        MouseEventKind::Drag(MouseButton::Left) => Action::Drag { x: m.column, y: m.row },
+        MouseEventKind::ScrollUp => Action::Wheel(-3),
+        MouseEventKind::ScrollDown => Action::Wheel(3),
         _ => Action::None,
     }
 }
@@ -60,6 +85,7 @@ fn translate_key(k: &KeyEvent) -> Action {
 
     match k.code {
         KeyCode::F(10) => Action::Menu(None),
+        KeyCode::F(3) => Action::FindNext,
         KeyCode::Char(c) if alt && !ctrl && c.is_ascii_alphabetic() => {
             Action::Menu(Some(c.to_ascii_lowercase()))
         }
@@ -89,6 +115,8 @@ fn translate_key(k: &KeyEvent) -> Action {
             's' => Action::Save,
             'q' => Action::Quit,
             'w' => Action::ToggleView,
+            'f' => Action::Find,
+            'r' => Action::ReplaceDlg,
             _ => Action::None,
         },
         KeyCode::Char(c) => Action::Insert(c),

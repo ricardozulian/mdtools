@@ -101,16 +101,7 @@ impl<'a> Builder<'a> {
                 first.push(seg.clone());
                 cont.push(seg);
             }
-            let mut marker = if list.marker.trim_end().len() == 1
-                && matches!(list.marker.as_bytes()[0], b'-' | b'*' | b'+')
-            {
-                "• ".to_string()
-            } else {
-                list.marker.clone()
-            };
-            if let Some(checked) = list.task {
-                marker.push_str(if checked { "[×] " } else { "[ ] " });
-            }
+            let marker = list.display_marker();
             let mw = marker.width() as u16;
             if list.first {
                 first.push(Segment {

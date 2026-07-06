@@ -224,10 +224,58 @@ impl FileDialog {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FindFocus {
+    Query,
+    Replace,
+    Case,
+    Buttons,
+}
+
+pub struct FindDialog {
+    pub query: TextInput,
+    pub replace: TextInput,
+    pub with_replace: bool,
+    pub match_case: bool,
+    pub focus: FindFocus,
+    pub button: usize,
+}
+
+impl FindDialog {
+    pub fn new(with_replace: bool, initial: &str) -> Self {
+        FindDialog {
+            query: TextInput::new(initial),
+            replace: TextInput::new(""),
+            with_replace,
+            match_case: false,
+            focus: FindFocus::Query,
+            button: 0,
+        }
+    }
+
+    pub fn buttons(&self) -> &'static [(&'static str, char)] {
+        if self.with_replace {
+            &[("Find Next", 'f'), ("Replace", 'r'), ("Replace All", 'a')]
+        } else {
+            &[("Find Next", 'f')]
+        }
+    }
+
+    pub fn cycle_focus(&mut self, back: bool) {
+        use FindFocus::*;
+        let order: &[FindFocus] =
+            if self.with_replace { &[Query, Replace, Case, Buttons] } else { &[Query, Case, Buttons] };
+        let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
+        let n = order.len();
+        self.focus = order[if back { (i + n - 1) % n } else { (i + 1) % n }];
+    }
+}
+
 pub enum Dialog {
     About,
     Confirm(ConfirmDialog),
     File(FileDialog),
+    Find(FindDialog),
 }
 
 // ---------------------------------------------------------------- drawing
@@ -392,6 +440,42 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
             let hx = x0 + 1 + ((w as usize - 2).saturating_sub(hint.chars().count()) / 2) as u16;
             screen.print(hx, y0 + h - 2, &hint, theme.dialog);
             cursor
+        }
+        Dialog::Find(f) => {
+            let w = 50u16.min(sw.saturating_sub(4));
+            let h = if f.with_replace { 11 } else { 9 };
+            let x0 = (sw - w) / 2;
+            let y0 = (sh.saturating_sub(h)) / 2;
+            let title = if f.with_replace { "Replace" } else { "Find" };
+            draw_frame(screen, theme, x0, y0, w, h, title);
+
+            screen.print(x0 + 2, y0 + 1, "Find what:", theme.dialog);
+            let qcur = f.query.draw(screen, x0 + 2, y0 + 2, w - 4, theme, f.focus == FindFocus::Query);
+            let mut y = y0 + 3;
+            let mut rcur = None;
+            if f.with_replace {
+                screen.print(x0 + 2, y, "Replace with:", theme.dialog);
+                rcur = f.replace.draw(screen, x0 + 2, y + 1, w - 4, theme, f.focus == FindFocus::Replace);
+                y += 2;
+            }
+            let case_style = if f.focus == FindFocus::Case {
+                theme.dialog_button_focus
+            } else {
+                theme.dialog
+            };
+            let mark = if f.match_case { "×" } else { " " };
+            screen.print(x0 + 2, y + 1, &format!("[{mark}] Match case"), case_style);
+
+            let sel = if f.focus == FindFocus::Buttons { f.button } else { usize::MAX };
+            let buttons: Vec<(String, char)> =
+                f.buttons().iter().map(|(l, c)| (l.to_string(), *c)).collect();
+            draw_buttons(screen, theme, y0 + h - 2, x0 + w / 2, &buttons, sel);
+
+            match f.focus {
+                FindFocus::Query => qcur,
+                FindFocus::Replace => rcur,
+                _ => None,
+            }
         }
     }
 }

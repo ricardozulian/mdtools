@@ -45,7 +45,13 @@ pub fn draw_status(screen: &mut Screen, theme: &Theme, info: &StatusInfo) {
         }
         None => {
             // key hints, DOS Edit style: highlighted key, plain caption
-            let hints = [("F10", "=Menu"), ("Ctrl+W", "=View"), ("Ctrl+S", "=Save"), ("Ctrl+Q", "=Quit")];
+            let hints = [
+                ("F10", "=Menu"),
+                ("Ctrl+W", "=View"),
+                ("Ctrl+F", "=Find"),
+                ("Ctrl+S", "=Save"),
+                ("Ctrl+Q", "=Quit"),
+            ];
             let mut x = 1;
             for (key, caption) in hints {
                 x = screen.print(x, y, key, theme.status_key);

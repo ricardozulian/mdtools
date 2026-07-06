@@ -15,6 +15,9 @@ pub enum Command {
     Copy,
     Paste,
     SelectAll,
+    Find,
+    Replace,
+    FindNext,
     ToggleView,
     ThemeToggle,
     About,
@@ -56,6 +59,10 @@ pub const MENUS: &[MenuDef] = &[
             MenuItem::Item { label: "Paste", hotkey: 'p', shortcut: "Ctrl+V", cmd: Command::Paste },
             MenuItem::Sep,
             MenuItem::Item { label: "Select All", hotkey: 'l', shortcut: "Ctrl+A", cmd: Command::SelectAll },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Find...", hotkey: 'f', shortcut: "Ctrl+F", cmd: Command::Find },
+            MenuItem::Item { label: "Replace...", hotkey: 'e', shortcut: "Ctrl+R", cmd: Command::Replace },
+            MenuItem::Item { label: "Find Next", hotkey: 'n', shortcut: "F3", cmd: Command::FindNext },
         ],
     },
     MenuDef {
@@ -85,6 +92,69 @@ pub fn title_col(index: usize) -> u16 {
 
 pub fn menu_by_hotkey(c: char) -> Option<usize> {
     MENUS.iter().position(|m| m.hotkey == c.to_ascii_lowercase())
+}
+
+/// Which menu title (if any) sits under column `x` on the menu bar.
+pub fn title_at(x: u16) -> Option<usize> {
+    MENUS.iter().enumerate().find_map(|(i, def)| {
+        let start = title_col(i).saturating_sub(1);
+        let end = title_col(i) + def.title.len() as u16 + 1;
+        (x >= start && x < end).then_some(i)
+    })
+}
+
+pub enum DropdownHit {
+    Item(usize),
+    Inside,
+    Outside,
+}
+
+/// Hit-test a click against the open dropdown of `state`.
+pub fn dropdown_hit(state: &MenuState, theme_name: &str, x: u16, y: u16) -> DropdownHit {
+    let items = state.items();
+    let inner = dropdown_inner_width(state, theme_name);
+    let x0 = title_col(state.open).saturating_sub(1);
+    let x1 = x0 + inner as u16 + 2;
+    let y0 = 1u16;
+    let y1 = y0 + items.len() as u16 + 2;
+    if x < x0 || x >= x1 || y < y0 || y >= y1 {
+        return DropdownHit::Outside;
+    }
+    let row = y.checked_sub(y0 + 1).map(|r| r as usize);
+    match row {
+        Some(i) if i < items.len() && matches!(items[i], MenuItem::Item { .. }) => {
+            DropdownHit::Item(i)
+        }
+        _ => DropdownHit::Inside,
+    }
+}
+
+/// Rendered label of an item (the theme entry shows the current theme).
+fn item_label(it: &MenuItem, theme_name: &str) -> Option<(String, char, &'static str)> {
+    match it {
+        MenuItem::Sep => None,
+        MenuItem::Item { label, hotkey, shortcut, cmd } => {
+            let text = if *cmd == Command::ThemeToggle {
+                format!("Theme: {theme_name}")
+            } else {
+                (*label).to_string()
+            };
+            Some((text, *hotkey, shortcut))
+        }
+    }
+}
+
+/// Interior width of the dropdown box (shared by draw and hit-test).
+fn dropdown_inner_width(state: &MenuState, theme_name: &str) -> usize {
+    let mut width = 0usize;
+    for it in state.items() {
+        if let Some((text, _, shortcut)) = item_label(it, theme_name) {
+            let len =
+                text.chars().count() + if shortcut.is_empty() { 0 } else { shortcut.len() + 2 };
+            width = width.max(len);
+        }
+    }
+    width + 2
 }
 
 /// Open-menu navigation state (the menu bar with one dropdown showing).
@@ -146,29 +216,8 @@ impl MenuState {
 /// Paint the open dropdown; the menu bar itself is drawn by chrome.
 pub fn draw_dropdown(screen: &mut Screen, theme: &Theme, state: &MenuState, theme_name: &str) {
     let items = state.items();
-    // dynamic label: the theme item shows the current theme
-    let label_of = |it: &MenuItem| -> Option<(String, char, &'static str)> {
-        match it {
-            MenuItem::Sep => None,
-            MenuItem::Item { label, hotkey, shortcut, cmd } => {
-                let text = if *cmd == Command::ThemeToggle {
-                    format!("Theme: {theme_name}")
-                } else {
-                    (*label).to_string()
-                };
-                Some((text, *hotkey, shortcut))
-            }
-        }
-    };
-
-    let mut width = 0usize;
-    for it in items {
-        if let Some((text, _, shortcut)) = label_of(it) {
-            let len = text.chars().count() + if shortcut.is_empty() { 0 } else { shortcut.len() + 2 };
-            width = width.max(len);
-        }
-    }
-    let inner = width + 2; // one space padding each side
+    let label_of = |it: &MenuItem| item_label(it, theme_name);
+    let inner = dropdown_inner_width(state, theme_name);
     let x0 = title_col(state.open).saturating_sub(1);
     let y0 = 1u16;
 

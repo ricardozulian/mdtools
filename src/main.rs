@@ -1,6 +1,8 @@
 mod app;
 mod buffer;
+mod clipboard;
 mod config;
+mod find;
 mod history;
 mod md;
 mod term;
@@ -13,7 +15,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crossterm::event::{
-    self, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    self, DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags,
+    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::{cursor, execute, terminal};
 
@@ -26,7 +29,7 @@ fn restore_terminal(kbd_enhanced: bool) {
     if kbd_enhanced {
         let _ = execute!(out, PopKeyboardEnhancementFlags);
     }
-    let _ = execute!(out, terminal::LeaveAlternateScreen, cursor::Show);
+    let _ = execute!(out, DisableMouseCapture, terminal::LeaveAlternateScreen, cursor::Show);
     let _ = terminal::disable_raw_mode();
     let _ = out.flush();
 }
@@ -40,7 +43,7 @@ impl TerminalGuard {
     fn init() -> io::Result<Self> {
         let mut out = io::stdout();
         terminal::enable_raw_mode()?;
-        execute!(out, terminal::EnterAlternateScreen)?;
+        execute!(out, terminal::EnterAlternateScreen, EnableMouseCapture)?;
         let kbd_enhanced = !cfg!(windows)
             && terminal::supports_keyboard_enhancement().unwrap_or(false)
             && execute!(
