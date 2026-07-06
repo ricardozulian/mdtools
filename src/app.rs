@@ -1024,35 +1024,141 @@ impl App {
         false
     }
 
-    /// Wrap the selection in `delim` pairs (or unwrap when already wrapped);
-    /// with no selection, insert the pair and leave the caret inside.
+    /// Style-aware toggle: a selection that is exactly (or inside) a styled
+    /// run turns plain — splitting the run when needed; a selection larger
+    /// than the run absorbs it, restyling the whole selection. With no
+    /// selection, insert the delimiter pair and leave the caret inside.
     fn toggle_inline(&mut self, delim: &str) {
+        use crate::md::parse::flags as f;
         if self.fmt_edit_blocked() {
             return;
         }
-        self.history.break_group();
-        match self.sel_range() {
-            Some(sel) => {
-                let text = self.buffer.text()[sel.clone()].to_string();
-                let dl = delim.len();
-                if text.len() >= 2 * dl && text.starts_with(delim) && text.ends_with(delim) {
-                    let inner = text[dl..text.len() - dl].to_string();
-                    self.apply_edit(sel.clone(), &inner);
-                    self.anchor = Some(sel.start);
-                    self.cursor = sel.start + inner.len();
-                } else {
-                    let wrapped = format!("{delim}{text}{delim}");
-                    self.apply_edit(sel.clone(), &wrapped);
-                    self.anchor = Some(sel.start + dl);
-                    self.cursor = sel.start + dl + text.len();
-                }
+        let flag = match delim {
+            "*" => f::ITALIC,
+            "**" => f::BOLD,
+            "***" => f::BOLD | f::ITALIC,
+            "~~" => f::STRIKE,
+            "`" => f::CODE,
+            _ => 0,
+        };
+        let dl = delim.len();
+        let Some(sel) = self.sel_range() else {
+            let at = self.cursor;
+            self.history.break_group();
+            self.apply_edit(at..at, &format!("{delim}{delim}"));
+            self.cursor = at + dl;
+            return;
+        };
+
+        let text = self.buffer.text().to_string();
+        // styling whitespace edges breaks emphasis parsing — shrink first
+        let raw = &text[sel.clone()];
+        let s = sel.start + (raw.len() - raw.trim_start().len());
+        let e = s + raw.trim().len();
+        if s >= e {
+            return;
+        }
+
+        let spans = flat_inline_spans(&crate::md::parse::parse(&text));
+        let first = spans.iter().position(|(r, _)| r.end > s && r.start < e);
+        let last = spans.iter().rposition(|(r, _)| r.end > s && r.start < e);
+        let covered = match (first, last) {
+            (Some(a), Some(b)) => spans[a..=b].iter().all(|(_, fl)| fl & flag == flag),
+            _ => false,
+        };
+
+        if covered {
+            // extend to the whole styled run (byte gaps are concealed
+            // delimiters; a newline gap means a different block/line)
+            let (mut a, mut b) = (first.unwrap(), last.unwrap());
+            while a > 0
+                && spans[a - 1].1 & flag == flag
+                && !text[spans[a - 1].0.end..spans[a].0.start].contains('\n')
+            {
+                a -= 1;
             }
-            None => {
-                let at = self.cursor;
-                self.apply_edit(at..at, &format!("{delim}{delim}"));
-                self.cursor = at + delim.len();
+            while b + 1 < spans.len()
+                && spans[b + 1].1 & flag == flag
+                && !text[spans[b].0.end..spans[b + 1].0.start].contains('\n')
+            {
+                b += 1;
+            }
+            let c_start = spans[a].0.start;
+            let c_end = spans[b].0.end;
+            let delims_present = c_start >= dl
+                && &text[c_start - dl..c_start] == delim
+                && text.len() >= c_end + dl
+                && &text[c_end..c_end + dl] == delim;
+            if delims_present {
+                let s2 = s.max(c_start);
+                let e2 = e.min(c_end);
+                let (left, mid, right) = (&text[c_start..s2], &text[s2..e2], &text[e2..c_end]);
+                let mut new = String::new();
+                let lt = left.trim_end();
+                if !lt.is_empty() {
+                    new.push_str(delim);
+                    new.push_str(lt);
+                    new.push_str(delim);
+                }
+                new.push_str(&left[lt.len()..]); // whitespace stays outside
+                let mid_pos = new.len();
+                new.push_str(mid);
+                let rt = right.trim_start();
+                new.push_str(&right[..right.len() - rt.len()]);
+                if !rt.is_empty() {
+                    new.push_str(delim);
+                    new.push_str(rt);
+                    new.push_str(delim);
+                }
+                let region_start = c_start - dl;
+                self.history.break_group();
+                self.apply_edit(region_start..c_end + dl, &new);
+                self.anchor = Some(region_start + mid_pos);
+                self.cursor = region_start + mid_pos + mid.len();
+                return;
+            }
+            // unrecognized delimiter style (e.g. "__"): fall through to apply
+        }
+
+        // apply/expand: absorb runs the selection edges cut through
+        let mut u_start = s;
+        let mut u_end = e;
+        if let Some(a) = first
+            && spans[a].1 & flag == flag
+        {
+            let mut i = a;
+            while i > 0
+                && spans[i - 1].1 & flag == flag
+                && !text[spans[i - 1].0.end..spans[i].0.start].contains('\n')
+            {
+                i -= 1;
+            }
+            let c = spans[i].0.start;
+            if c < u_start && c >= dl && &text[c - dl..c] == delim {
+                u_start = c - dl;
             }
         }
+        if let Some(b) = last
+            && spans[b].1 & flag == flag
+        {
+            let mut i = b;
+            while i + 1 < spans.len()
+                && spans[i + 1].1 & flag == flag
+                && !text[spans[i].0.end..spans[i + 1].0.start].contains('\n')
+            {
+                i += 1;
+            }
+            let c = spans[i].0.end;
+            if c > u_end && text.len() >= c + dl && &text[c..c + dl] == delim {
+                u_end = c + dl;
+            }
+        }
+        let cleaned = strip_delim(&text[u_start..u_end], delim);
+        let cleaned = cleaned.trim().to_string();
+        self.history.break_group();
+        self.apply_edit(u_start..u_end, &format!("{delim}{cleaned}{delim}"));
+        self.anchor = Some(u_start + dl);
+        self.cursor = u_start + dl + cleaned.len();
     }
 
     /// Set the current line's heading level (0 removes the heading).
@@ -1858,6 +1964,43 @@ impl App {
     }
 }
 
+/// All verbatim inline spans of the document, in source order.
+/// (Table cells are excluded — tables are formatted in markup view.)
+fn flat_inline_spans(blocks: &[crate::md::parse::Block]) -> Vec<(Range<usize>, u8)> {
+    use crate::md::parse::SpanText;
+    let mut v = Vec::new();
+    for b in blocks {
+        for s in &b.spans {
+            if s.text == SpanText::Verbatim {
+                v.push((s.range.clone(), s.flags));
+            }
+        }
+    }
+    v
+}
+
+/// Remove `delim` occurrences so a larger wrap doesn't nest the same style.
+/// Lone `*` removal is position-aware to leave `**` (bold) intact.
+fn strip_delim(text: &str, delim: &str) -> String {
+    if delim == "*" {
+        let b = text.as_bytes();
+        let mut out = String::with_capacity(text.len());
+        for (i, c) in text.char_indices() {
+            if c == '*' {
+                let prev_star = i > 0 && b[i - 1] == b'*';
+                let next_star = b.get(i + 1) == Some(&b'*');
+                if !prev_star && !next_star {
+                    continue;
+                }
+            }
+            out.push(c);
+        }
+        out
+    } else {
+        text.replace(delim, "")
+    }
+}
+
 const TREE_TEMPLATE: &str = "```text
 project/
 ├── src/
@@ -2286,6 +2429,73 @@ mod tests {
         a.execute(Command::Bold);
         assert_eq!(a.buffer.text(), "hello world");
         assert_eq!(a.sel_range(), Some(0..5));
+    }
+
+    #[test]
+    fn bold_on_inner_text_of_bold_run_unbolds() {
+        let mut a = app_with("**hello** world");
+        a.anchor = Some(2);
+        a.cursor = 7; // exactly the inner "hello"
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), "hello world");
+        assert_eq!(a.sel_range(), Some(0..5));
+    }
+
+    #[test]
+    fn bold_on_smaller_part_splits_the_run() {
+        let mut a = app_with("**abcdef** x");
+        a.anchor = Some(4);
+        a.cursor = 6; // "cd" inside the bold run
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), "**ab**cd**ef** x");
+        assert_eq!(a.sel_range(), Some(6..8)); // "cd" still selected
+    }
+
+    #[test]
+    fn bold_split_keeps_whitespace_outside_delimiters() {
+        let mut a = app_with("**ab cd**");
+        a.anchor = Some(4); // includes the space before "cd"
+        a.cursor = 7;
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), "**ab** cd");
+    }
+
+    #[test]
+    fn bold_on_bigger_selection_absorbs_the_run() {
+        let mut a = app_with("aa **bold** cc");
+        a.anchor = Some(0);
+        a.cursor = 7; // "aa **bo" — cuts into the run
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), "**aa bold** cc");
+        let sel = a.sel_range().unwrap();
+        assert_eq!(&a.buffer.text()[sel], "aa bold");
+    }
+
+    #[test]
+    fn bold_over_whole_line_with_inner_bold_merges() {
+        let mut a = app_with("a **b** c");
+        a.anchor = Some(0);
+        a.cursor = 9;
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), "**a b c**");
+    }
+
+    #[test]
+    fn italic_toggle_inside_bold_italic_keeps_bold() {
+        let mut a = app_with("***x***");
+        a.anchor = Some(0);
+        a.cursor = 7;
+        a.execute(Command::Italic);
+        assert_eq!(a.buffer.text(), "**x**");
+    }
+
+    #[test]
+    fn italic_wrap_does_not_strip_bold_stars() {
+        let mut a = app_with("a **b** c");
+        a.anchor = Some(0);
+        a.cursor = 9;
+        a.execute(Command::Italic);
+        assert_eq!(a.buffer.text(), "*a **b** c*");
     }
 
     #[test]
