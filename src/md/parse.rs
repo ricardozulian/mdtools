@@ -364,6 +364,20 @@ impl<'a> Builder<'a> {
             }
             TagEnd::Item => {
                 self.finish(range.end);
+                // an item with no content produced no block; emit an empty
+                // one so the caret has somewhere to sit after its marker
+                let unclaimed = self.items.last().map(|i| (i.fresh, i.marker.len()));
+                if let Some((true, mlen)) = unclaimed {
+                    let content = (range.start + mlen).min(range.end);
+                    let list = self.list_ctx();
+                    self.blocks.push(Block {
+                        kind: BlockKind::Paragraph,
+                        quote_depth: self.quote_depth,
+                        list,
+                        range: content..content,
+                        spans: Vec::new(),
+                    });
+                }
                 self.items.pop();
             }
             TagEnd::Table => {

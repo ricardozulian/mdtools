@@ -167,6 +167,20 @@ impl<'a> Builder<'a> {
         let indent = first_prefix.iter().map(|s| s.width()).sum::<u16>();
         let avail = self.width.saturating_sub(indent).max(8);
 
+        if block.spans.is_empty() {
+            // empty block (e.g. a just-created list item): a zero-width
+            // verbatim segment gives the caret a place to sit
+            let mut segs = first_prefix.clone();
+            segs.push(Segment {
+                col: indent,
+                text: String::new(),
+                flags: 0,
+                source: SourceMap::Linear(block.range.start..block.range.start),
+            });
+            self.push_line(bi, block.range.start, segs);
+            return;
+        }
+
         let mut toks: Vec<Tok> = Vec::new();
         for span in &block.spans {
             match &span.text {
@@ -598,6 +612,40 @@ impl Layout {
         self.lines.iter().flat_map(|l| &l.segments).any(|seg| {
             matches!(&seg.source, SourceMap::Linear(r) if r.start <= offset && offset <= r.end)
         })
+    }
+
+    /// Source bytes of the visible grapheme whose cells end exactly at
+    /// `col` on `row` — what Backspace removes.
+    pub fn grapheme_ending_at(&self, src: &str, row: usize, col: u16) -> Option<Range<usize>> {
+        self.scan_row(src, row, |gcol, gw, range| (gcol + gw == col).then_some(range))
+    }
+
+    /// Source bytes of the visible grapheme covering `col` on `row` —
+    /// what Delete removes.
+    pub fn grapheme_at(&self, src: &str, row: usize, col: u16) -> Option<Range<usize>> {
+        self.scan_row(src, row, |gcol, gw, range| (gcol <= col && col < gcol + gw).then_some(range))
+    }
+
+    fn scan_row<F>(&self, src: &str, row: usize, mut pick: F) -> Option<Range<usize>>
+    where
+        F: FnMut(u16, u16, Range<usize>) -> Option<Range<usize>>,
+    {
+        let line = self.lines.get(row)?;
+        for seg in &line.segments {
+            let SourceMap::Linear(r) = &seg.source else { continue };
+            let mut gcol = seg.col;
+            for ((si, sg), dg) in
+                src[r.clone()].grapheme_indices(true).zip(seg.text.graphemes(true))
+            {
+                let gw = dg.width().max(1) as u16;
+                let range = r.start + si..r.start + si + sg.len();
+                if let Some(hit) = pick(gcol, gw, range) {
+                    return Some(hit);
+                }
+                gcol += gw;
+            }
+        }
+        None
     }
 }
 

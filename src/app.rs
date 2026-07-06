@@ -9,6 +9,7 @@ use crate::buffer::TextBuffer;
 use crate::config::{self, Config};
 use crate::history::History;
 use crate::md::highlight::{self, Hl};
+use crate::md::parse::BlockKind;
 use crate::term::input::{Action, Motion};
 use crate::term::screen::{Screen, Style};
 use crate::theme::{self, Theme, DOS_BLUE, TERMINAL_NATIVE};
@@ -178,19 +179,33 @@ impl App {
     }
 
     fn handle_editor(&mut self, action: Action) {
-        // M4: the formatted view is read-only; editing arrives in M5
-        if self.view == ViewMode::Formatted
-            && matches!(
-                action,
-                Action::Insert(_)
-                    | Action::Enter
-                    | Action::Tab
-                    | Action::Backspace
-                    | Action::Delete
-            )
-        {
-            self.set_status("Formatted view is read-only for now — Ctrl+W switches to Markup");
-            return;
+        // formatted-view editing has its own rules (concealed syntax,
+        // list continuation, read-only regions)
+        if self.view == ViewMode::Formatted {
+            match action {
+                Action::Insert(c) => {
+                    let mut s = [0u8; 4];
+                    self.formatted_insert(c.encode_utf8(&mut s).to_string());
+                    return;
+                }
+                Action::Enter => {
+                    self.formatted_enter();
+                    return;
+                }
+                Action::Tab => {
+                    self.formatted_tab();
+                    return;
+                }
+                Action::Backspace => {
+                    self.formatted_backspace();
+                    return;
+                }
+                Action::Delete => {
+                    self.formatted_delete();
+                    return;
+                }
+                _ => {}
+            }
         }
         match action {
             Action::None | Action::Resize(..) => {}
@@ -689,6 +704,234 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------------ formatted editing
+
+    fn fmt_hint(&mut self) {
+        self.set_status("Read-only here in Formatted view — Ctrl+W to edit the markup");
+    }
+
+    /// Kind info for the block containing `off`: (read_only, is_code).
+    fn fmt_block_kind(&self, off: usize) -> (bool, bool) {
+        match self
+            .formatted
+            .blocks
+            .iter()
+            .rev()
+            .find(|b| b.range.start <= off && off <= b.range.end)
+            .map(|b| &b.kind)
+        {
+            Some(BlockKind::Table { .. }) | Some(BlockKind::Html) => (true, false),
+            Some(BlockKind::CodeBlock) => (false, true),
+            _ => (false, false),
+        }
+    }
+
+    fn fmt_sel_editable(&self, sel: &Range<usize>) -> bool {
+        !self.formatted.blocks.iter().any(|b| {
+            b.range.start < sel.end
+                && sel.start < b.range.end
+                && matches!(b.kind, BlockKind::Table { .. } | BlockKind::Html)
+        })
+    }
+
+    /// Replace the selection if it is editable; returns true when handled.
+    fn fmt_replace_selection(&mut self, text: &str) -> bool {
+        let Some(sel) = self.sel_range() else { return false };
+        if self.fmt_sel_editable(&sel) {
+            self.history.break_group();
+            self.apply_edit(sel, text);
+        } else {
+            self.fmt_hint();
+        }
+        true
+    }
+
+    fn formatted_insert(&mut self, text: String) {
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        if self.fmt_replace_selection(&text) {
+            return;
+        }
+        // canonicalize so typing at a styled-run seam follows the boundary
+        // rule: inherit the style of the character to the left
+        let at = self.formatted.snap(&self.buffer, self.cursor);
+        let (read_only, _) = self.fmt_block_kind(at);
+        if read_only {
+            self.fmt_hint();
+            return;
+        }
+        self.apply_edit(at..at, &text);
+    }
+
+    fn formatted_tab(&mut self) {
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        let at = self.formatted.snap(&self.buffer, self.cursor);
+        let (read_only, is_code) = self.fmt_block_kind(at);
+        if read_only {
+            self.fmt_hint();
+        } else if is_code {
+            self.formatted_insert("    ".into());
+        } else {
+            self.set_status("Tab indents only inside code blocks (Formatted view)");
+        }
+    }
+
+    fn formatted_enter(&mut self) {
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        let at = match self.sel_range() {
+            Some(s) => s.start,
+            None => self.formatted.snap(&self.buffer, self.cursor),
+        };
+        let block = self
+            .formatted
+            .blocks
+            .iter()
+            .rev()
+            .find(|b| b.range.start <= at && at <= b.range.end);
+        let insertion = match block.map(|b| (&b.kind, b.quote_depth, b.list.clone())) {
+            Some((BlockKind::Table { .. } | BlockKind::Html, ..)) => {
+                self.fmt_hint();
+                return;
+            }
+            Some((BlockKind::CodeBlock, ..)) => "\n".to_string(),
+            Some((_, _, Some(list))) => {
+                let empty_item = block.is_some_and(|b| {
+                    b.spans.iter().all(|s| s.display(self.buffer.text()).trim().is_empty())
+                });
+                if empty_item {
+                    // Enter on an empty item deletes the marker and exits the list
+                    let line = self.buffer.line_of(self.cursor);
+                    let ls = self.buffer.line_start(line);
+                    if ls < self.cursor {
+                        self.history.break_group();
+                        self.apply_edit(ls..self.cursor, "");
+                    }
+                    return;
+                }
+                // continue the list with the same literal marker (+ empty box)
+                let item_line = self.buffer.line_of(block.map(|b| b.range.start).unwrap_or(at));
+                let line_text = self.buffer.line(item_line);
+                let indent: String =
+                    line_text.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+                let mut s = format!("\n{indent}{}", list.marker);
+                if list.task.is_some() {
+                    s.push_str("[ ] ");
+                }
+                s
+            }
+            Some((_, depth, None)) if depth > 0 => format!("\n{}", "> ".repeat(depth)),
+            _ => "\n\n".to_string(),
+        };
+        if self.fmt_replace_selection(&insertion) {
+            return;
+        }
+        self.history.break_group();
+        self.apply_edit(at..at, &insertion);
+    }
+
+    fn formatted_backspace(&mut self) {
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        if self.fmt_replace_selection("") {
+            return;
+        }
+        let src_cursor = self.formatted.snap(&self.buffer, self.cursor);
+        let (row, col) = self.formatted.visual_of(self.buffer.text(), src_cursor);
+        if let Some(g) = self.formatted.layout.grapheme_ending_at(self.buffer.text(), row, col) {
+            let (read_only, _) = self.fmt_block_kind(g.start);
+            if read_only {
+                self.fmt_hint();
+            } else {
+                self.history.break_group();
+                self.apply_edit(g, "");
+            }
+            return;
+        }
+        // caret at the start of a visual line: block start or wrap seam
+        let block = self
+            .formatted
+            .blocks
+            .iter()
+            .rev()
+            .find(|b| b.range.start <= src_cursor && src_cursor <= b.range.end);
+        let info = block.map(|b| {
+            (
+                b.range.start,
+                b.quote_depth,
+                b.list.as_ref().is_some_and(|l| l.first),
+                matches!(b.kind, BlockKind::Table { .. } | BlockKind::Html),
+            )
+        });
+        if let Some((bstart, quote_depth, list_first, read_only)) = info {
+            if read_only {
+                self.fmt_hint();
+                return;
+            }
+            let at_block_start = src_cursor <= self.formatted.snap(&self.buffer, bstart);
+            if at_block_start {
+                let line = self.buffer.line_of(src_cursor);
+                let ls = self.buffer.line_start(line);
+                if list_first && ls < src_cursor {
+                    // remove the marker: the item's text becomes a paragraph
+                    self.history.break_group();
+                    self.apply_edit(ls..src_cursor, "");
+                    return;
+                }
+                if quote_depth > 0 {
+                    // strip the innermost "> " of this line
+                    let prefix = &self.buffer.text()[ls..src_cursor];
+                    if let Some(p) = prefix.rfind('>') {
+                        let mut end = ls + p + 1;
+                        if self.buffer.text()[end..].starts_with(' ') {
+                            end += 1;
+                        }
+                        self.history.break_group();
+                        self.apply_edit(ls + p..end, "");
+                        return;
+                    }
+                }
+            }
+        }
+        // join with the previous visible position (removes the separator
+        // or wrap bytes; orphaned delimiters degrade to visible text)
+        let prev = self.formatted.prev_caret(&self.buffer, src_cursor);
+        if prev < src_cursor {
+            self.history.break_group();
+            self.apply_edit(prev..src_cursor, "");
+        }
+    }
+
+    fn formatted_delete(&mut self) {
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        if self.fmt_replace_selection("") {
+            return;
+        }
+        let src_cursor = self.formatted.snap(&self.buffer, self.cursor);
+        let (row, col) = self.formatted.visual_of(self.buffer.text(), src_cursor);
+        if let Some(g) = self.formatted.layout.grapheme_at(self.buffer.text(), row, col) {
+            let (read_only, _) = self.fmt_block_kind(g.start);
+            if read_only {
+                self.fmt_hint();
+            } else {
+                self.history.break_group();
+                let start = g.start;
+                self.apply_edit(g, "");
+                self.cursor = start;
+            }
+            return;
+        }
+        // end of a visual line: pull the next visible position up
+        let next = self.formatted.next_caret(&self.buffer, src_cursor);
+        if next > src_cursor {
+            let (read_only, _) = self.fmt_block_kind(next);
+            if read_only {
+                self.fmt_hint();
+                return;
+            }
+            self.history.break_group();
+            self.apply_edit(src_cursor..next, "");
+            self.cursor = src_cursor;
+        }
+    }
+
     /// Caret movement in the formatted view: row/column based on the
     /// layout, stepping only through reachable (visible) positions.
     fn move_formatted(&mut self, motion: Motion) {
@@ -1097,5 +1340,122 @@ mod tests {
         a.execute(Command::New);
         assert_eq!(a.buffer.text(), "");
         assert!(a.path.is_none());
+    }
+
+    // -------------------------------------------------- formatted editing
+
+    fn fmt_app(text: &str) -> App {
+        let mut a = app_with(text);
+        a.view = ViewMode::Formatted;
+        a
+    }
+
+    #[test]
+    fn typing_at_end_of_bold_word_stays_bold() {
+        let src = "a **bold** c\n";
+        let mut a = fmt_app(src);
+        a.cursor = src.find("bold").unwrap() + 4; // after 'd', inside "**"
+        a.handle(Action::Insert('X'));
+        assert_eq!(a.buffer.text(), "a **boldX** c\n");
+    }
+
+    #[test]
+    fn typing_at_start_of_bold_word_is_not_bold() {
+        let src = "a **bold** c\n";
+        let mut a = fmt_app(src);
+        a.cursor = src.find("**").unwrap(); // canonical left edge
+        a.handle(Action::Insert('Y'));
+        assert_eq!(a.buffer.text(), "a Y**bold** c\n");
+    }
+
+    #[test]
+    fn enter_mid_list_continues_with_marker() {
+        let src = "- one\n- two\n";
+        let mut a = fmt_app(src);
+        a.cursor = 5; // end of "one"
+        a.handle(Action::Enter);
+        assert_eq!(a.buffer.text(), "- one\n- \n- two\n");
+        assert_eq!(a.cursor, 8); // after the new "- "
+        // Enter again on the now-empty item exits the list
+        a.handle(Action::Enter);
+        assert_eq!(a.buffer.text(), "- one\n\n- two\n");
+    }
+
+    #[test]
+    fn enter_in_paragraph_starts_new_paragraph() {
+        let src = "hello world\n";
+        let mut a = fmt_app(src);
+        a.cursor = 5;
+        a.handle(Action::Enter);
+        assert_eq!(a.buffer.text(), "hello\n\n world\n");
+    }
+
+    #[test]
+    fn enter_in_quote_continues_quote() {
+        let src = "> quoted text\n";
+        let mut a = fmt_app(src);
+        a.cursor = src.len() - 1;
+        a.handle(Action::Enter);
+        assert_eq!(a.buffer.text(), "> quoted text\n> \n");
+    }
+
+    #[test]
+    fn backspace_deletes_visible_grapheme_skipping_delimiters() {
+        let src = "a **bold** c\n";
+        let mut a = fmt_app(src);
+        a.cursor = src.find("bold").unwrap() + 4; // after 'd'
+        a.handle(Action::Backspace);
+        assert_eq!(a.buffer.text(), "a **bol** c\n");
+    }
+
+    #[test]
+    fn backspace_at_paragraph_start_joins_blocks() {
+        let src = "para one\n\npara two\n";
+        let mut a = fmt_app(src);
+        a.cursor = 10; // 'p' of "para two"
+        a.handle(Action::Backspace);
+        assert_eq!(a.buffer.text(), "para onepara two\n");
+        assert_eq!(a.cursor, 8);
+    }
+
+    #[test]
+    fn backspace_at_item_start_removes_marker() {
+        let src = "- one\n- two\n";
+        let mut a = fmt_app(src);
+        a.cursor = 8; // 't' of "two"
+        a.handle(Action::Backspace);
+        assert_eq!(a.buffer.text(), "- one\ntwo\n");
+    }
+
+    #[test]
+    fn table_is_read_only_in_formatted_view() {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut a = fmt_app(src);
+        a.cursor = 2; // inside header cell "a"
+        a.handle(Action::Insert('x'));
+        assert_eq!(a.buffer.text(), src, "table should not change");
+        a.handle(Action::Backspace);
+        assert_eq!(a.buffer.text(), src);
+    }
+
+    #[test]
+    fn undo_works_across_view_toggles() {
+        let src = "plain text\n";
+        let mut a = fmt_app(src);
+        a.cursor = 5;
+        a.handle(Action::Insert('X'));
+        assert_eq!(a.buffer.text(), "plainX text\n");
+        a.handle(Action::ToggleView); // now markup
+        a.handle(Action::Undo);
+        assert_eq!(a.buffer.text(), "plain text\n");
+        assert_eq!(a.cursor, 5);
+    }
+
+    #[test]
+    fn typing_in_empty_formatted_document() {
+        let mut a = fmt_app("");
+        a.handle(Action::Insert('h'));
+        a.handle(Action::Insert('i'));
+        assert_eq!(a.buffer.text(), "hi");
     }
 }
