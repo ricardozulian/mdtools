@@ -43,6 +43,7 @@ pub enum Action {
     Find,
     ReplaceDlg,
     FindNext,
+    Bold,
     /// Left button press; select extends the selection (Shift+click)
     Click { x: u16, y: u16, select: bool },
     Drag { x: u16, y: u16 },
@@ -117,6 +118,7 @@ fn translate_key(k: &KeyEvent) -> Action {
             'w' => Action::ToggleView,
             'f' => Action::Find,
             'r' => Action::ReplaceDlg,
+            'b' => Action::Bold,
             _ => Action::None,
         },
         KeyCode::Char(c) => Action::Insert(c),

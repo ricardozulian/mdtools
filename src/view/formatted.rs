@@ -153,7 +153,9 @@ fn ranges_touch(a: &Range<usize>, b: &Range<usize>) -> bool {
 fn seg_style(theme: &Theme, block: Option<&Block>, fl: u8, source: &SourceMap) -> Style {
     let is_synthetic = matches!(source, SourceMap::Anchor(_));
     let mut style = match block.map(|b| &b.kind) {
-        Some(BlockKind::Heading(_)) => theme.md.heading,
+        Some(BlockKind::Heading(1)) => theme.md.heading1,
+        Some(BlockKind::Heading(2)) => theme.md.heading2,
+        Some(BlockKind::Heading(_)) => theme.md.heading3,
         Some(BlockKind::CodeBlock) => theme.md.code_block,
         Some(BlockKind::Html) => theme.md.html,
         Some(BlockKind::Metadata) => theme.md.meta,

@@ -271,11 +271,61 @@ impl FindDialog {
     }
 }
 
+pub struct TableDialog {
+    pub cols: TextInput,
+    pub rows: TextInput,
+    /// 0 = columns field, 1 = rows field
+    pub focus: u8,
+}
+
+impl TableDialog {
+    pub fn new() -> Self {
+        TableDialog { cols: TextInput::new("2"), rows: TextInput::new("2"), focus: 0 }
+    }
+
+    pub fn dims(&self) -> Option<(usize, usize)> {
+        let cols: usize = self.cols.value.trim().parse().ok()?;
+        let rows: usize = self.rows.value.trim().parse().ok()?;
+        ((1..=12).contains(&cols) && (1..=99).contains(&rows)).then_some((cols, rows))
+    }
+}
+
+/// The box-drawing character palette (Insert -> Box Characters).
+pub const BOX_PALETTE: &[&[&str]] = &[
+    &["─", "│", "┌", "┬", "┐", "├", "┼", "┤", "└", "┴", "┘"],
+    &["═", "║", "╔", "╦", "╗", "╠", "╬", "╣", "╚", "╩", "╝"],
+    &["╭", "╮", "╰", "╯", "▲", "▼", "◄", "►", "•", "·", "█"],
+];
+
+pub struct BoxCharsDialog {
+    pub row: usize,
+    pub col: usize,
+}
+
+impl BoxCharsDialog {
+    pub fn new() -> Self {
+        BoxCharsDialog { row: 0, col: 0 }
+    }
+
+    pub fn selected(&self) -> &'static str {
+        BOX_PALETTE[self.row][self.col]
+    }
+
+    pub fn nav(&mut self, dr: isize, dc: isize) {
+        let rows = BOX_PALETTE.len() as isize;
+        self.row = (self.row as isize + dr).rem_euclid(rows) as usize;
+        let cols = BOX_PALETTE[self.row].len() as isize;
+        self.col = (self.col as isize + dc).rem_euclid(cols) as usize;
+    }
+}
+
 pub enum Dialog {
     About,
     Confirm(ConfirmDialog),
     File(FileDialog),
     Find(FindDialog),
+    Table(TableDialog),
+    BoxChars(BoxCharsDialog),
 }
 
 // ---------------------------------------------------------------- drawing
@@ -476,6 +526,43 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
                 FindFocus::Replace => rcur,
                 _ => None,
             }
+        }
+        Dialog::Table(t) => {
+            let w = 34u16.min(sw.saturating_sub(4));
+            let h = 8;
+            let x0 = (sw - w) / 2;
+            let y0 = (sh.saturating_sub(h)) / 2;
+            draw_frame(screen, theme, x0, y0, w, h, "Insert Table");
+            screen.print(x0 + 2, y0 + 2, "Columns:", theme.dialog);
+            let ccur = t.cols.draw(screen, x0 + 12, y0 + 2, 4, theme, t.focus == 0);
+            screen.print(x0 + 2, y0 + 4, "Rows:", theme.dialog);
+            let rcur = t.rows.draw(screen, x0 + 12, y0 + 4, 4, theme, t.focus == 1);
+            let hint = "Tab=Switch  Enter=OK  Esc=Cancel";
+            let hx = x0 + 1 + ((w as usize - 2).saturating_sub(hint.chars().count()) / 2) as u16;
+            screen.print(hx, y0 + h - 2, hint, theme.dialog);
+            if t.focus == 0 { ccur } else { rcur }
+        }
+        Dialog::BoxChars(b) => {
+            let cols = BOX_PALETTE[0].len() as u16;
+            let w = (cols * 2 + 5).min(sw.saturating_sub(4));
+            let h = BOX_PALETTE.len() as u16 + 6;
+            let x0 = (sw - w) / 2;
+            let y0 = (sh.saturating_sub(h)) / 2;
+            draw_frame(screen, theme, x0, y0, w, h, "Box Characters");
+            for (r, row) in BOX_PALETTE.iter().enumerate() {
+                for (c, ch) in row.iter().enumerate() {
+                    let style = if r == b.row && c == b.col {
+                        theme.menu_sel
+                    } else {
+                        theme.dialog
+                    };
+                    screen.print(x0 + 3 + c as u16 * 2, y0 + 2 + r as u16, ch, style);
+                }
+            }
+            let hint = "Enter=Insert  Esc=Close";
+            let hx = x0 + 1 + ((w as usize - 2).saturating_sub(hint.chars().count()) / 2) as u16;
+            screen.print(hx, y0 + h - 2, hint, theme.dialog);
+            None
         }
     }
 }

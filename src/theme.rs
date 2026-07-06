@@ -26,7 +26,10 @@ pub struct Theme {
 /// Styles for markdown elements, used by both views.
 #[derive(Clone, Copy)]
 pub struct MdStyles {
-    pub heading: Style,
+    /// H1, H2, H3+ get progressively lighter treatment.
+    pub heading1: Style,
+    pub heading2: Style,
+    pub heading3: Style,
     pub bold: Style,
     pub italic: Style,
     pub strike: Style,
@@ -61,7 +64,9 @@ pub const DOS_BLUE: Theme = Theme {
     input: Style::new(Color::White, Color::DarkBlue),
     shadow: Style::new(Color::Grey, Color::Black),
     md: MdStyles {
-        heading: Style::new(Color::White, Color::DarkBlue).with(attr::BOLD),
+        heading1: Style::new(Color::White, Color::DarkBlue).with(attr::BOLD | attr::UNDERLINE),
+        heading2: Style::new(Color::Yellow, Color::DarkBlue).with(attr::BOLD),
+        heading3: Style::new(Color::Cyan, Color::DarkBlue).with(attr::BOLD),
         bold: Style::new(Color::White, Color::DarkBlue).with(attr::BOLD),
         italic: Style::new(Color::Grey, Color::DarkBlue).with(attr::ITALIC),
         strike: Style::new(Color::DarkGrey, Color::DarkBlue).with(attr::STRIKE),
@@ -97,7 +102,9 @@ pub const TERMINAL_NATIVE: Theme = Theme {
     input: Style::new(Color::Reset, Color::Reset),
     shadow: Style::new(Color::Reset, Color::Reset).with(attr::DIM),
     md: MdStyles {
-        heading: Style::new(Color::Reset, Color::Reset).with(attr::BOLD),
+        heading1: Style::new(Color::Reset, Color::Reset).with(attr::BOLD | attr::UNDERLINE),
+        heading2: Style::new(Color::Yellow, Color::Reset).with(attr::BOLD),
+        heading3: Style::new(Color::Cyan, Color::Reset).with(attr::BOLD),
         bold: Style::new(Color::Reset, Color::Reset).with(attr::BOLD),
         italic: Style::new(Color::Reset, Color::Reset).with(attr::ITALIC),
         strike: Style::new(Color::Reset, Color::Reset).with(attr::STRIKE),

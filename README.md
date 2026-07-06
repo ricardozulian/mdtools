@@ -34,7 +34,20 @@ are edited in markup view (the status bar reminds you).
 
 ## Everything else
 
-- **CommonMark + GFM**: tables, strikethrough, task lists.
+- **CommonMark + GFM**: tables, strikethrough, task lists. Headings get
+  distinct looks per level in the formatted view (H1 underlined bright,
+  H2 yellow, H3+ cyan).
+- **Format menu** (`Alt+T`): toggle bold/italic/bold+italic/strikethrough/
+  code around the selection (`Ctrl+B` for bold), set Heading 1–3 or back
+  to normal text.
+- **Insert menu** (`Alt+I`): table skeleton (pick columns × rows),
+  horizontal rule, link, code block, a box-drawing character palette
+  (─ │ ┌ ┼ ═ ║ …) that stays open while you draw, a directory-tree
+  template, and *Selection to Tree* — select indented lines and it
+  converts them into a ├──/└── tree in a code fence.
+- **Line endings**: File → Line Endings toggles LF (Unix/macOS) ⇄ CRLF
+  (Windows), applied on save and shown in the status bar. Opened files
+  keep whatever they came with.
 - **YAML**: front matter is highlighted key-by-key; `.yaml`/`.yml` files
   open in a dedicated YAML mode.
 - **Clipboard = the system clipboard.** Nothing is retained in-app.
@@ -51,7 +64,7 @@ are edited in markup view (the status bar reminds you).
 
 | Key | Action |
 |---|---|
-| `Alt+F/E/V/H`, `F10` | Menus |
+| `Alt+F/E/V/I/T/H`, `F10` | Menus (File, Edit, View, Insert, Format, Help) |
 | `Ctrl+W` | Toggle Markup / Formatted view |
 | Arrows, `Home`, `End`, `PgUp`, `PgDn` | Move |
 | `Ctrl+←/→` | Word jump; `Ctrl+Home/End` document start/end |
@@ -59,6 +72,7 @@ are edited in markup view (the status bar reminds you).
 | `Ctrl+A` | Select all |
 | `Ctrl+X/C/V` (also `Shift+Del`, `Ctrl+Ins`, `Shift+Ins`) | Cut / Copy / Paste |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
+| `Ctrl+B` | Bold (more styles in the Format menu) |
 | `Ctrl+F`, `Ctrl+R`, `F3` | Find, Replace, Find next |
 | `Ctrl+S`, `Ctrl+Q` | Save, Quit |
 | `Esc` | Close menu/dialog, clear selection |
@@ -80,4 +94,5 @@ cargo build --release   # ~1 MB binary in target/release
 - **Mouse capture** takes over the terminal's own text selection; use
   `Shift+drag` for the terminal's native selection, or just select with
   the keyboard.
-- Files keep their original line endings (CRLF/LF) on save.
+- Files keep their original line endings (CRLF/LF) on save; switch them
+  under File → Line Endings.

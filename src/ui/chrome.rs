@@ -30,6 +30,7 @@ pub struct StatusInfo<'a> {
     pub col: usize,
     pub modified: bool,
     pub view_label: &'a str,
+    pub eol_label: &'a str,
 }
 
 pub fn draw_status(screen: &mut Screen, theme: &Theme, info: &StatusInfo) {
@@ -61,7 +62,10 @@ pub fn draw_status(screen: &mut Screen, theme: &Theme, info: &StatusInfo) {
         }
     }
     let modified = if info.modified { "*" } else { " " };
-    let right = format!("{} │ {} │ Ln {}, Col {} ", modified, info.view_label, info.line, info.col);
+    let right = format!(
+        "{} │ {} │ {} │ Ln {}, Col {} ",
+        modified, info.eol_label, info.view_label, info.line, info.col
+    );
     let rw = right.chars().count() as u16;
     if rw < w {
         screen.print(w - rw, y, &right, theme.status);

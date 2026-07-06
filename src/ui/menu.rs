@@ -21,6 +21,22 @@ pub enum Command {
     ToggleView,
     ThemeToggle,
     About,
+    /// Toggle inline formatting around the selection/caret.
+    Bold,
+    Italic,
+    BoldItalic,
+    Strike,
+    InlineCode,
+    /// Set the current line's heading level; 0 removes the heading.
+    Heading(u8),
+    InsertTable,
+    InsertRule,
+    InsertLink,
+    InsertCodeBlock,
+    BoxChars,
+    TreeTemplate,
+    SelectionToTree,
+    LineEndings,
 }
 
 pub enum MenuItem {
@@ -43,6 +59,8 @@ pub const MENUS: &[MenuDef] = &[
             MenuItem::Item { label: "Open...", hotkey: 'o', shortcut: "", cmd: Command::Open },
             MenuItem::Item { label: "Save", hotkey: 's', shortcut: "Ctrl+S", cmd: Command::Save },
             MenuItem::Item { label: "Save As...", hotkey: 'a', shortcut: "", cmd: Command::SaveAs },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Line Endings", hotkey: 'l', shortcut: "", cmd: Command::LineEndings },
             MenuItem::Sep,
             MenuItem::Item { label: "Exit", hotkey: 'x', shortcut: "Ctrl+Q", cmd: Command::Exit },
         ],
@@ -72,6 +90,36 @@ pub const MENUS: &[MenuDef] = &[
             MenuItem::Item { label: "Switch View", hotkey: 's', shortcut: "Ctrl+W", cmd: Command::ToggleView },
             MenuItem::Sep,
             MenuItem::Item { label: "Theme", hotkey: 't', shortcut: "", cmd: Command::ThemeToggle },
+        ],
+    },
+    MenuDef {
+        title: "Insert",
+        hotkey: 'i',
+        items: &[
+            MenuItem::Item { label: "Table...", hotkey: 't', shortcut: "", cmd: Command::InsertTable },
+            MenuItem::Item { label: "Horizontal Rule", hotkey: 'r', shortcut: "", cmd: Command::InsertRule },
+            MenuItem::Item { label: "Link", hotkey: 'l', shortcut: "", cmd: Command::InsertLink },
+            MenuItem::Item { label: "Code Block", hotkey: 'c', shortcut: "", cmd: Command::InsertCodeBlock },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Box Characters...", hotkey: 'b', shortcut: "", cmd: Command::BoxChars },
+            MenuItem::Item { label: "Directory Tree Example", hotkey: 'd', shortcut: "", cmd: Command::TreeTemplate },
+            MenuItem::Item { label: "Selection to Tree", hotkey: 's', shortcut: "", cmd: Command::SelectionToTree },
+        ],
+    },
+    MenuDef {
+        title: "Format",
+        hotkey: 't',
+        items: &[
+            MenuItem::Item { label: "Bold", hotkey: 'b', shortcut: "Ctrl+B", cmd: Command::Bold },
+            MenuItem::Item { label: "Italic", hotkey: 'i', shortcut: "", cmd: Command::Italic },
+            MenuItem::Item { label: "Bold + Italic", hotkey: 'd', shortcut: "", cmd: Command::BoldItalic },
+            MenuItem::Item { label: "Strikethrough", hotkey: 's', shortcut: "", cmd: Command::Strike },
+            MenuItem::Item { label: "Code", hotkey: 'c', shortcut: "", cmd: Command::InlineCode },
+            MenuItem::Sep,
+            MenuItem::Item { label: "Heading 1", hotkey: '1', shortcut: "", cmd: Command::Heading(1) },
+            MenuItem::Item { label: "Heading 2", hotkey: '2', shortcut: "", cmd: Command::Heading(2) },
+            MenuItem::Item { label: "Heading 3", hotkey: '3', shortcut: "", cmd: Command::Heading(3) },
+            MenuItem::Item { label: "Normal Text", hotkey: 'n', shortcut: "", cmd: Command::Heading(0) },
         ],
     },
     MenuDef {
@@ -109,10 +157,16 @@ pub enum DropdownHit {
     Outside,
 }
 
+/// Live values interpolated into menu labels.
+pub struct MenuCtx<'a> {
+    pub theme_name: &'a str,
+    pub line_ending: &'a str,
+}
+
 /// Hit-test a click against the open dropdown of `state`.
-pub fn dropdown_hit(state: &MenuState, theme_name: &str, x: u16, y: u16) -> DropdownHit {
+pub fn dropdown_hit(state: &MenuState, ctx: &MenuCtx, x: u16, y: u16) -> DropdownHit {
     let items = state.items();
-    let inner = dropdown_inner_width(state, theme_name);
+    let inner = dropdown_inner_width(state, ctx);
     let x0 = title_col(state.open).saturating_sub(1);
     let x1 = x0 + inner as u16 + 2;
     let y0 = 1u16;
@@ -129,15 +183,15 @@ pub fn dropdown_hit(state: &MenuState, theme_name: &str, x: u16, y: u16) -> Drop
     }
 }
 
-/// Rendered label of an item (the theme entry shows the current theme).
-fn item_label(it: &MenuItem, theme_name: &str) -> Option<(String, char, &'static str)> {
+/// Rendered label of an item; some entries interpolate live state.
+fn item_label(it: &MenuItem, ctx: &MenuCtx) -> Option<(String, char, &'static str)> {
     match it {
         MenuItem::Sep => None,
         MenuItem::Item { label, hotkey, shortcut, cmd } => {
-            let text = if *cmd == Command::ThemeToggle {
-                format!("Theme: {theme_name}")
-            } else {
-                (*label).to_string()
+            let text = match cmd {
+                Command::ThemeToggle => format!("Theme: {}", ctx.theme_name),
+                Command::LineEndings => format!("Line Endings: {}", ctx.line_ending),
+                _ => (*label).to_string(),
             };
             Some((text, *hotkey, shortcut))
         }
@@ -145,10 +199,10 @@ fn item_label(it: &MenuItem, theme_name: &str) -> Option<(String, char, &'static
 }
 
 /// Interior width of the dropdown box (shared by draw and hit-test).
-fn dropdown_inner_width(state: &MenuState, theme_name: &str) -> usize {
+fn dropdown_inner_width(state: &MenuState, ctx: &MenuCtx) -> usize {
     let mut width = 0usize;
     for it in state.items() {
-        if let Some((text, _, shortcut)) = item_label(it, theme_name) {
+        if let Some((text, _, shortcut)) = item_label(it, ctx) {
             let len =
                 text.chars().count() + if shortcut.is_empty() { 0 } else { shortcut.len() + 2 };
             width = width.max(len);
@@ -214,10 +268,10 @@ impl MenuState {
 }
 
 /// Paint the open dropdown; the menu bar itself is drawn by chrome.
-pub fn draw_dropdown(screen: &mut Screen, theme: &Theme, state: &MenuState, theme_name: &str) {
+pub fn draw_dropdown(screen: &mut Screen, theme: &Theme, state: &MenuState, ctx: &MenuCtx) {
     let items = state.items();
-    let label_of = |it: &MenuItem| item_label(it, theme_name);
-    let inner = dropdown_inner_width(state, theme_name);
+    let label_of = |it: &MenuItem| item_label(it, ctx);
+    let inner = dropdown_inner_width(state, ctx);
     let x0 = title_col(state.open).saturating_sub(1);
     let y0 = 1u16;
 

@@ -17,9 +17,10 @@ use crate::term::screen::{Screen, Style};
 use crate::theme::{self, Theme, DOS_BLUE, TERMINAL_NATIVE};
 use crate::ui::chrome::{self, StatusInfo};
 use crate::ui::dialogs::{
-    self, After, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode, FindDialog, FindFocus,
+    self, After, BoxCharsDialog, ConfirmDialog, ConfirmKind, Dialog, FileDialog, FileMode,
+    FindDialog, FindFocus, TableDialog,
 };
-use crate::ui::menu::{self, Command, DropdownHit, MenuState};
+use crate::ui::menu::{self, Command, DropdownHit, MenuCtx, MenuState};
 use crate::view::formatted::Formatted;
 use crate::view::ViewMode;
 
@@ -268,6 +269,7 @@ impl App {
             Action::Find => self.execute(Command::Find),
             Action::ReplaceDlg => self.execute(Command::Replace),
             Action::FindNext => self.execute(Command::FindNext),
+            Action::Bold => self.execute(Command::Bold),
             Action::ToggleView => self.execute(Command::ToggleView),
             Action::Click { x, y, select } => self.editor_click(x, y, select),
             Action::Drag { x, y } => self.editor_drag(x, y),
@@ -594,7 +596,9 @@ impl App {
                     }
                     return;
                 }
-                match menu::dropdown_hit(&ms, self.theme.name, x, y) {
+                let ctx =
+                    MenuCtx { theme_name: self.theme.name, line_ending: self.line_ending_label() };
+                match menu::dropdown_hit(&ms, &ctx, x, y) {
                     DropdownHit::Item(i) => {
                         ms.sel = i;
                         if let Some(cmd) = ms.selected_cmd() {
@@ -618,6 +622,54 @@ impl App {
             Dialog::Confirm(c) => self.handle_confirm(c, action),
             Dialog::File(f) => self.handle_file_dialog(f, action),
             Dialog::Find(f) => self.handle_find_dialog(f, action),
+            Dialog::Table(t) => self.handle_table_dialog(t, action),
+            Dialog::BoxChars(b) => self.handle_box_dialog(b, action),
+        }
+    }
+
+    fn handle_table_dialog(&mut self, mut t: TableDialog, action: Action) {
+        match action {
+            Action::Escape => {}
+            Action::Tab | Action::Move { motion: Motion::Up | Motion::Down, .. } => {
+                t.focus ^= 1;
+                self.focus = Focus::Dialog(Dialog::Table(t));
+            }
+            Action::Enter => match t.dims() {
+                Some((cols, rows)) => self.insert_paragraph(&table_snippet(cols, rows), 0),
+                None => {
+                    self.set_status("Columns 1-12, rows 1-99");
+                    self.focus = Focus::Dialog(Dialog::Table(t));
+                }
+            },
+            other => {
+                let field = if t.focus == 0 { &mut t.cols } else { &mut t.rows };
+                field.handle(other);
+                self.focus = Focus::Dialog(Dialog::Table(t));
+            }
+        }
+    }
+
+    fn handle_box_dialog(&mut self, mut b: BoxCharsDialog, action: Action) {
+        match action {
+            Action::Escape => {}
+            Action::Move { motion, .. } => {
+                match motion {
+                    Motion::Left => b.nav(0, -1),
+                    Motion::Right => b.nav(0, 1),
+                    Motion::Up => b.nav(-1, 0),
+                    Motion::Down => b.nav(1, 0),
+                    _ => {}
+                }
+                self.focus = Focus::Dialog(Dialog::BoxChars(b));
+            }
+            Action::Enter => {
+                // insert and stay open so runs of line art are easy to draw
+                let ch = b.selected();
+                let at = self.cursor;
+                self.apply_edit(at..at, ch);
+                self.focus = Focus::Dialog(Dialog::BoxChars(b));
+            }
+            _ => self.focus = Focus::Dialog(Dialog::BoxChars(b)),
         }
     }
 
@@ -885,7 +937,197 @@ impl App {
                 self.set_status(format!("Theme: {}", self.theme.name));
             }
             Command::About => self.focus = Focus::Dialog(Dialog::About),
+            Command::Bold => self.toggle_inline("**"),
+            Command::Italic => self.toggle_inline("*"),
+            Command::BoldItalic => self.toggle_inline("***"),
+            Command::Strike => self.toggle_inline("~~"),
+            Command::InlineCode => self.toggle_inline("`"),
+            Command::Heading(level) => self.set_heading(level),
+            Command::InsertTable => self.focus = Focus::Dialog(Dialog::Table(TableDialog::new())),
+            Command::InsertRule => self.insert_paragraph("---", 0),
+            Command::InsertLink => self.insert_link(),
+            Command::InsertCodeBlock => self.insert_paragraph("```\n\n```", 4),
+            Command::BoxChars => {
+                self.focus = Focus::Dialog(Dialog::BoxChars(BoxCharsDialog::new()))
+            }
+            Command::TreeTemplate => self.insert_paragraph(TREE_TEMPLATE, 0),
+            Command::SelectionToTree => self.selection_to_tree(),
+            Command::LineEndings => {
+                self.crlf = !self.crlf;
+                self.modified = true;
+                let label = if self.crlf { "CRLF (Windows)" } else { "LF (Unix/macOS)" };
+                self.set_status(format!("Line endings: {label} — applied on save"));
+            }
         }
+    }
+
+    // ------------------------------------------------------------ formatting
+
+    fn line_ending_label(&self) -> &'static str {
+        if self.crlf { "CRLF" } else { "LF" }
+    }
+
+    /// True when a formatted-view read-only region blocks editing here;
+    /// also canonicalizes the caret in the formatted view.
+    fn fmt_edit_blocked(&mut self) -> bool {
+        if self.view != ViewMode::Formatted {
+            return false;
+        }
+        self.formatted.ensure(&self.buffer, self.view_cols);
+        match self.sel_range() {
+            Some(sel) => {
+                if !self.fmt_sel_editable(&sel) {
+                    self.fmt_hint();
+                    return true;
+                }
+            }
+            None => {
+                let at = self.formatted.snap(&self.buffer, self.cursor);
+                let (read_only, _) = self.fmt_block_kind(at);
+                if read_only {
+                    self.fmt_hint();
+                    return true;
+                }
+                self.cursor = at;
+            }
+        }
+        false
+    }
+
+    /// Wrap the selection in `delim` pairs (or unwrap when already wrapped);
+    /// with no selection, insert the pair and leave the caret inside.
+    fn toggle_inline(&mut self, delim: &str) {
+        if self.fmt_edit_blocked() {
+            return;
+        }
+        self.history.break_group();
+        match self.sel_range() {
+            Some(sel) => {
+                let text = self.buffer.text()[sel.clone()].to_string();
+                let dl = delim.len();
+                if text.len() >= 2 * dl && text.starts_with(delim) && text.ends_with(delim) {
+                    let inner = text[dl..text.len() - dl].to_string();
+                    self.apply_edit(sel.clone(), &inner);
+                    self.anchor = Some(sel.start);
+                    self.cursor = sel.start + inner.len();
+                } else {
+                    let wrapped = format!("{delim}{text}{delim}");
+                    self.apply_edit(sel.clone(), &wrapped);
+                    self.anchor = Some(sel.start + dl);
+                    self.cursor = sel.start + dl + text.len();
+                }
+            }
+            None => {
+                let at = self.cursor;
+                self.apply_edit(at..at, &format!("{delim}{delim}"));
+                self.cursor = at + delim.len();
+            }
+        }
+    }
+
+    /// Set the current line's heading level (0 removes the heading).
+    fn set_heading(&mut self, level: u8) {
+        if self.fmt_edit_blocked() {
+            return;
+        }
+        let line = self.buffer.line_of(self.cursor);
+        let range = self.buffer.line_range(line);
+        let text = self.buffer.line(line).to_string();
+        let hashes = text.bytes().take_while(|b| *b == b'#').count().min(6);
+        let mut prefix_len = hashes;
+        if hashes > 0 && text.as_bytes().get(hashes) == Some(&b' ') {
+            prefix_len += 1;
+        }
+        let new_prefix =
+            if level == 0 { String::new() } else { format!("{} ", "#".repeat(level as usize)) };
+        if text[..prefix_len] == new_prefix {
+            return;
+        }
+        self.history.break_group();
+        let start = range.start;
+        self.apply_edit(start..start + prefix_len, &new_prefix);
+    }
+
+    /// Insert `snippet` as its own paragraph after the current line,
+    /// then move the caret `cursor_back` bytes to land inside it.
+    fn insert_paragraph(&mut self, snippet: &str, cursor_back: usize) {
+        let line = self.buffer.line_of(self.cursor);
+        let at = self.buffer.line_range(line).end;
+        self.history.break_group();
+        self.apply_edit(at..at, &format!("\n\n{snippet}"));
+        self.cursor = self.cursor.saturating_sub(cursor_back);
+    }
+
+    fn insert_link(&mut self) {
+        if self.fmt_edit_blocked() {
+            return;
+        }
+        self.history.break_group();
+        match self.sel_range() {
+            Some(sel) => {
+                let text = self.buffer.text()[sel.clone()].to_string();
+                let rep = format!("[{text}](url)");
+                self.apply_edit(sel.clone(), &rep);
+                // select the "url" placeholder
+                let ustart = sel.start + text.len() + 3;
+                self.anchor = Some(ustart);
+                self.cursor = ustart + 3;
+            }
+            None => {
+                let at = self.cursor;
+                self.apply_edit(at..at, "[text](url)");
+                // select the "text" placeholder
+                self.anchor = Some(at + 1);
+                self.cursor = at + 5;
+            }
+        }
+    }
+
+    /// Convert selected indented lines into a box-drawing tree inside a
+    /// fenced code block.
+    fn selection_to_tree(&mut self) {
+        let Some(sel) = self.sel_range() else {
+            self.set_status("Select indented lines first (2 spaces per level)");
+            return;
+        };
+        let first = self.buffer.line_of(sel.start);
+        let last = self.buffer.line_of(sel.end.saturating_sub(1).max(sel.start));
+        let start = self.buffer.line_start(first);
+        let end = self.buffer.line_range(last).end;
+        let block = self.buffer.text()[start..end].to_string();
+        let lines: Vec<(usize, String)> = block
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| (l.len() - l.trim_start().len(), l.trim().to_string()))
+            .collect();
+        if lines.is_empty() {
+            self.set_status("Selection has no content lines");
+            return;
+        }
+        let unit = lines.iter().map(|(i, _)| *i).filter(|i| *i > 0).min().unwrap_or(2).max(1);
+        let depths: Vec<usize> = lines.iter().map(|(i, _)| i / unit).collect();
+        let mut out = Vec::new();
+        for (i, (_, text)) in lines.iter().enumerate() {
+            let d = depths[i];
+            let mut prefix = String::new();
+            for level in 1..d {
+                // draw a bar while the ancestor at `level` has later siblings
+                let more = depths[i + 1..]
+                    .iter()
+                    .take_while(|dd| **dd >= level)
+                    .any(|dd| *dd == level);
+                prefix.push_str(if more { "│   " } else { "    " });
+            }
+            if d > 0 {
+                let more =
+                    depths[i + 1..].iter().take_while(|dd| **dd >= d).any(|dd| *dd == d);
+                prefix.push_str(if more { "├── " } else { "└── " });
+            }
+            out.push(format!("{prefix}{text}"));
+        }
+        let result = format!("```text\n{}\n```", out.join("\n"));
+        self.history.break_group();
+        self.apply_edit(start..end, &result);
     }
 
     fn do_after(&mut self, after: After) {
@@ -1491,6 +1733,7 @@ impl App {
                         ViewMode::Formatted => "FORMATTED",
                     }
                 },
+                eol_label: self.line_ending_label(),
             },
         );
 
@@ -1499,7 +1742,11 @@ impl App {
             Focus::Editor => screen.set_cursor(caret),
             Focus::Menu(ms) => {
                 let theme = self.theme;
-                menu::draw_dropdown(screen, theme, ms, theme.name);
+                let ctx = MenuCtx {
+                    theme_name: theme.name,
+                    line_ending: if self.crlf { "CRLF" } else { "LF" },
+                };
+                menu::draw_dropdown(screen, theme, ms, &ctx);
                 screen.set_cursor(None);
             }
             Focus::Dialog(d) => {
@@ -1581,6 +1828,26 @@ impl App {
     }
 }
 
+const TREE_TEMPLATE: &str = "```text
+project/
+├── src/
+│   ├── main.rs
+│   └── util.rs
+├── docs/
+│   └── notes.md
+└── README.md
+```";
+
+fn table_snippet(cols: usize, rows: usize) -> String {
+    let header: Vec<String> = (1..=cols).map(|i| format!(" Col {i} ")).collect();
+    let mut s = format!("|{}|\n", header.join("|"));
+    s.push_str(&format!("|{}|\n", vec![" --- "; cols].join("|")));
+    for _ in 0..rows {
+        s.push_str(&format!("|{}|\n", vec!["     "; cols].join("|")));
+    }
+    s.trim_end().to_string()
+}
+
 /// True when the file should be edited as YAML (no formatted view).
 fn is_yaml_path(path: Option<&std::path::Path>) -> bool {
     path.and_then(|p| p.extension())
@@ -1590,7 +1857,7 @@ fn is_yaml_path(path: Option<&std::path::Path>) -> bool {
 
 fn hl_style(theme: &Theme, hl: Hl) -> Style {
     match hl {
-        Hl::Heading => theme.md.heading,
+        Hl::Heading => theme.md.heading2,
         Hl::Bold => theme.md.bold,
         Hl::Italic => theme.md.italic,
         Hl::Strike => theme.md.strike,
@@ -1921,6 +2188,115 @@ mod tests {
         a.view_rows = 10;
         a.handle(Action::Click { x: 2, y: 0, select: false }); // "File"
         assert!(matches!(a.focus, Focus::Menu(_)));
+    }
+
+    // -------------------------------------------------- V1.1: format/insert
+
+    #[test]
+    fn bold_wraps_selection_and_keeps_it_selected() {
+        let mut a = app_with("hello world");
+        a.anchor = Some(0);
+        a.cursor = 5;
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), "**hello** world");
+        assert_eq!(a.sel_range(), Some(2..7)); // selection follows the word
+        a.handle(Action::Undo);
+        assert_eq!(a.buffer.text(), "hello world");
+    }
+
+    #[test]
+    fn bold_unwraps_when_selection_includes_delimiters() {
+        let mut a = app_with("**hello** world");
+        a.anchor = Some(0);
+        a.cursor = 9; // "**hello**"
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), "hello world");
+        assert_eq!(a.sel_range(), Some(0..5));
+    }
+
+    #[test]
+    fn bold_without_selection_inserts_pair_caret_inside() {
+        let mut a = app_with("ab");
+        a.cursor = 1;
+        a.handle(Action::Bold); // Ctrl+B
+        assert_eq!(a.buffer.text(), "a****b");
+        assert_eq!(a.cursor, 3); // between the pairs
+        a.handle(Action::Insert('x'));
+        assert_eq!(a.buffer.text(), "a**x**b");
+    }
+
+    #[test]
+    fn heading_set_change_and_remove() {
+        let mut a = app_with("title line\nbody\n");
+        a.cursor = 3;
+        a.execute(Command::Heading(2));
+        assert_eq!(a.buffer.text(), "## title line\nbody\n");
+        a.execute(Command::Heading(1));
+        assert_eq!(a.buffer.text(), "# title line\nbody\n");
+        a.execute(Command::Heading(0));
+        assert_eq!(a.buffer.text(), "title line\nbody\n");
+    }
+
+    #[test]
+    fn insert_table_via_dialog() {
+        let mut a = app_with("before");
+        a.cursor = 6;
+        a.execute(Command::InsertTable);
+        assert!(matches!(a.focus, Focus::Dialog(Dialog::Table(_))));
+        a.handle(Action::Enter); // defaults: 2x2
+        let t = a.buffer.text();
+        assert!(t.starts_with("before\n\n| Col 1 | Col 2 |\n| --- | --- |\n"), "got {t:?}");
+        assert_eq!(t.matches('\n').count(), 5); // header, sep, 2 rows
+    }
+
+    #[test]
+    fn selection_to_tree_generates_box_drawing() {
+        let src = "src/\n  main.rs\n  ui/\n    menu.rs\n  lib.rs\n";
+        let mut a = app_with(src);
+        a.anchor = Some(0);
+        a.cursor = src.len();
+        a.execute(Command::SelectionToTree);
+        let expected = "```text\nsrc/\n├── main.rs\n├── ui/\n│   └── menu.rs\n└── lib.rs\n```\n";
+        assert_eq!(a.buffer.text(), expected);
+    }
+
+    #[test]
+    fn line_endings_toggle_applies_on_save() {
+        let mut a = app_with("a\nb\n");
+        let initial = a.line_ending_label();
+        a.execute(Command::LineEndings);
+        assert_ne!(a.line_ending_label(), initial);
+        assert!(a.modified);
+        let dir = std::env::temp_dir().join("mdperfect_eol_test.md");
+        a.path = Some(dir.clone());
+        a.save();
+        let saved = std::fs::read(&dir).unwrap();
+        let has_crlf = saved.windows(2).any(|w| w == b"\r\n");
+        assert_eq!(has_crlf, a.line_ending_label() == "CRLF");
+        let _ = std::fs::remove_file(dir);
+    }
+
+    #[test]
+    fn box_chars_dialog_inserts_at_cursor() {
+        let mut a = app_with("ab");
+        a.cursor = 1;
+        a.execute(Command::BoxChars);
+        a.handle(Action::Move { motion: Motion::Right, select: false }); // select '│'
+        a.handle(Action::Enter);
+        assert_eq!(a.buffer.text(), "a│b");
+        assert!(matches!(a.focus, Focus::Dialog(Dialog::BoxChars(_))), "stays open");
+        a.handle(Action::Escape);
+        assert!(matches!(a.focus, Focus::Editor));
+    }
+
+    #[test]
+    fn format_respects_readonly_table_in_formatted_view() {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut a = fmt_app(src);
+        a.anchor = Some(2);
+        a.cursor = 5;
+        a.execute(Command::Bold);
+        assert_eq!(a.buffer.text(), src, "table cells stay untouched");
     }
 
     #[test]
