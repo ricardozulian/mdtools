@@ -86,6 +86,9 @@ install. Or build from source:
 cargo build --release   # ~1 MB binary in target/release
 ```
 
+Full from-scratch instructions (toolchain setup and system-wide install
+for Windows, macOS and Linux) are in [BUILDING.md](BUILDING.md).
+
 ## Terminal notes
 
 - **Windows**: works in Windows Terminal and legacy conhost.

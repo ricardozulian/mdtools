@@ -1,0 +1,213 @@
+# Building and installing mdperfect from scratch
+
+mdperfect is a single Rust binary with no runtime dependencies. Building it
+needs three things: the Rust toolchain (`rustup`), a platform C
+linker/toolchain, and this repository. The result is one file — installing
+it "system-wide" is nothing more than putting that file on the `PATH`.
+
+Requires Rust 1.88 or newer (edition 2024). `rustup` always installs the
+latest stable, so a fresh install is fine.
+
+---
+
+## Windows 10/11
+
+### 1. Install the build tools
+
+**Route A — MSVC toolchain (recommended if you have or don't mind
+installing Visual Studio Build Tools, ~2 GB):**
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Rustlang.Rustup
+```
+
+Open a **new** terminal so `PATH` refreshes. Done — rustup's default
+`x86_64-pc-windows-msvc` toolchain will just work.
+
+**Route B — GNU toolchain (no Visual Studio, ~400 MB MinGW instead):**
+
+```powershell
+winget install Rustlang.Rustup
+winget install BrechtSanders.WinLibs.POSIX.UCRT
+```
+
+Open a new terminal, then tell rustup to use the GNU flavor:
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-gnu
+rustup default stable-x86_64-pc-windows-gnu
+```
+
+> Note: the GNU toolchain needs MinGW's `as.exe`/`dlltool.exe` on `PATH`
+> during builds — that is what the WinLibs package provides. If cargo
+> fails with a `dlltool ... CreateProcess` error, the WinLibs `mingw64\bin`
+> directory is not on your `PATH`.
+
+### 2. Build
+
+```powershell
+git clone <repo-url> mdperfect
+cd mdperfect
+cargo build --release
+```
+
+The binary is `target\release\mdperfect.exe` (~1 MB).
+
+### 3. Install
+
+**Per-user (simplest — `%USERPROFILE%\.cargo\bin` is already on PATH):**
+
+```powershell
+cargo install --path .
+```
+
+**True system-wide (all users):** copy the exe to a shared directory and
+add it to the machine `PATH` (needs an elevated/Administrator PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Force "C:\Program Files\mdperfect"
+Copy-Item target\release\mdperfect.exe "C:\Program Files\mdperfect\"
+[Environment]::SetEnvironmentVariable(
+    "Path",
+    [Environment]::GetEnvironmentVariable("Path", "Machine") + ";C:\Program Files\mdperfect",
+    "Machine")
+```
+
+Open a new terminal and run `mdperfect somefile.md` from anywhere.
+
+---
+
+## macOS (Intel and Apple Silicon)
+
+### 1. Install the build tools
+
+```sh
+xcode-select --install        # Apple's command-line tools (clang + linker)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+```
+
+(If you use Homebrew, `brew install rustup && rustup-init` works too.)
+
+### 2. Build
+
+```sh
+git clone <repo-url> mdperfect
+cd mdperfect
+cargo build --release
+```
+
+The binary is `target/release/mdperfect`, built natively for your CPU
+(arm64 on Apple Silicon, x86_64 on Intel).
+
+### 3. Install
+
+**Per-user:**
+
+```sh
+cargo install --path .       # lands in ~/.cargo/bin, already on PATH
+```
+
+**System-wide:**
+
+```sh
+sudo install -m 755 target/release/mdperfect /usr/local/bin/
+```
+
+(`/usr/local/bin` is on every macOS PATH; on a pristine Apple Silicon
+machine the directory may not exist yet — `sudo mkdir -p /usr/local/bin`
+first.) Self-compiled binaries are not affected by Gatekeeper.
+
+Terminal tip: in Terminal.app enable *Profiles → Keyboard → "Use Option
+as Meta key"* so `Alt+letter` opens menus; otherwise use `F10`.
+
+### Cross-compiling the other architecture (optional)
+
+```sh
+rustup target add x86_64-apple-darwin      # or aarch64-apple-darwin
+cargo build --release --target x86_64-apple-darwin
+```
+
+---
+
+## Linux
+
+### 1. Install the build tools
+
+A C toolchain and rustup:
+
+```sh
+# Debian/Ubuntu
+sudo apt update && sudo apt install -y build-essential git curl
+
+# Fedora
+sudo dnf install -y gcc git curl
+
+# Arch
+sudo pacman -S --needed base-devel git curl
+
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+```
+
+No X11/Wayland development headers are needed — the clipboard crate uses
+pure-Rust protocol implementations.
+
+### 2. Build
+
+```sh
+git clone <repo-url> mdperfect
+cd mdperfect
+cargo build --release
+```
+
+The binary is `target/release/mdperfect`.
+
+**Optional — fully static binary (runs on any distro, any libc):**
+
+```sh
+sudo apt install -y musl-tools          # Debian/Ubuntu; musl on others
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --target x86_64-unknown-linux-musl
+# binary: target/x86_64-unknown-linux-musl/release/mdperfect
+```
+
+### 3. Install
+
+**Per-user:**
+
+```sh
+cargo install --path .       # ~/.cargo/bin, already on PATH
+```
+
+**System-wide:**
+
+```sh
+sudo install -m 755 target/release/mdperfect /usr/local/bin/
+```
+
+Run `mdperfect somefile.md` from anywhere.
+
+---
+
+## Updating and uninstalling
+
+Update: `git pull` in the repo, rebuild, and repeat the install step (both
+`cargo install --path .` and `install`/`Copy-Item` overwrite in place).
+
+Uninstall: delete the one binary —
+`~/.cargo/bin/mdperfect` / `/usr/local/bin/mdperfect` /
+`C:\Program Files\mdperfect\mdperfect.exe` — plus the config file if you
+want a clean slate:
+
+- Linux: `~/.config/mdperfect/config.toml`
+- macOS: `~/Library/Application Support/mdperfect/config.toml`
+- Windows: `%APPDATA%\mdperfect\config.toml`
+
+## Verifying a build
+
+```sh
+cargo test                                   # 77 unit/integration tests
+cargo clippy --all-targets -- -D warnings    # lint gate used by CI
+```
