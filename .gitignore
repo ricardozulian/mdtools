@@ -1,1 +1,72 @@
-/target
+# Rust / Cargo build output
+/target/
+
+# Local agent and assistant workspace state
+/.agents/
+/.codex/
+/.claude/
+/.cursor/
+/.continue/
+/.aider*
+/.roo/
+/.windsurf/
+
+# Local IDE/editor state
+/.vscode/
+/.idea/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
+
+# OS / filesystem noise
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+.gitignore
+$RECYCLE.BIN/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs, crash dumps, and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*.pid
+*.seed
+*.stackdump
+*.dmp
+*.dump
+
+# Generated archives and release packages
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# Rust profiling / coverage outputs
+*.profraw
+*.profdata
+coverage/
+tarpaulin-report.html
+
+# Tool caches
+/.cache/
+/.pytest_cache/
+/.mypy_cache/
+/.ruff_cache/
+
