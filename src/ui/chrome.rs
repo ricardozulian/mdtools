@@ -14,13 +14,20 @@ pub fn draw_menubar(screen: &mut Screen, theme: &Theme, open: Option<usize>) {
             (theme.menubar, theme.menubar_hotkey)
         };
         screen.put(x.saturating_sub(1), 0, " ", body);
-        let mut chars = def.title.chars();
-        if let Some(first) = chars.next() {
-            screen.put(x, 0, &first.to_string(), hot);
-            let rest: String = chars.collect();
-            let end = screen.print(x + 1, 0, &rest, body);
-            screen.put(end, 0, " ", body);
+
+        // Highlight the correct hotkey letter
+        let mut current_x = x;
+        let mut hot_done = false;
+        for ch in def.title.chars() {
+            let style = if !hot_done && ch.to_ascii_lowercase() == def.hotkey {
+                hot_done = true;
+                hot
+            } else {
+                body
+            };
+            current_x = screen.print(current_x, 0, &ch.to_string(), style);
         }
+        screen.put(current_x, 0, " ", body);
     }
 }
 
