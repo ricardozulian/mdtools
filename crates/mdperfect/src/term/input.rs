@@ -4,34 +4,8 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-/// Logical caret motions independent of terminal key codes.
-pub enum Motion {
-    /// Move one visible grapheme left.
-    Left,
-    /// Move one visible grapheme right.
-    Right,
-    /// Move one visual line up.
-    Up,
-    /// Move one visual line down.
-    Down,
-    /// Move to the previous word boundary.
-    WordLeft,
-    /// Move to the next word boundary.
-    WordRight,
-    /// Move to the beginning of the logical or visual line.
-    Home,
-    /// Move to the end of the logical or visual line.
-    End,
-    /// Move one viewport upward.
-    PageUp,
-    /// Move one viewport downward.
-    PageDown,
-    /// Move to the beginning of the document.
-    DocHome,
-    /// Move to the end of the document.
-    DocEnd,
-}
+/// Logical caret motions, shared with the editing core.
+pub use mdcore::editor::Motion;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 /// Semantic input consumed by the editor state machine.

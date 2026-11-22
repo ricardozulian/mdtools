@@ -7,6 +7,8 @@
 
 /// The document text buffer and its line index.
 pub mod buffer;
+/// The editing engine: commands, rules, copy semantics, find/replace.
+pub mod editor;
 /// Plain-text search with wrap-around.
 pub mod find;
 /// View geometry (caret placement and movement per front end).

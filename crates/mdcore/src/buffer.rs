@@ -5,8 +5,18 @@
 //! snapped to extended grapheme boundaries.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use unicode_segmentation::UnicodeSegmentation;
+
+/// Process-wide generation counter. Every buffer state gets a fresh value,
+/// so caches keyed on `version()` can never confuse two different buffers
+/// (for example after File → Open replaces the document).
+static NEXT_VERSION: AtomicU64 = AtomicU64::new(1);
+
+fn next_version() -> u64 {
+    NEXT_VERSION.fetch_add(1, Ordering::Relaxed)
+}
 
 /// A single reversible mutation of the buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +58,7 @@ impl TextBuffer {
         let mut b = TextBuffer {
             text,
             line_starts: Vec::new(),
-            version: 0,
+            version: next_version(),
         };
         b.rebuild_lines();
         b
@@ -80,6 +90,7 @@ impl TextBuffer {
     }
 
     /// Returns the mutation generation used to invalidate derived views.
+    /// Unique across all buffers in the process.
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -125,7 +136,7 @@ impl TextBuffer {
         debug_assert!(self.text.is_char_boundary(range.end));
         let removed = self.text[range.clone()].to_string();
         self.text.replace_range(range.clone(), text);
-        self.version += 1;
+        self.version = next_version();
         self.rebuild_lines();
         Edit {
             start: range.start,

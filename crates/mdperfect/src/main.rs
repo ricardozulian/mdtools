@@ -13,9 +13,9 @@ mod theme;
 mod ui;
 mod view;
 
-// The editing core lives in the shared `mdcore` crate; re-export its modules
-// so `crate::buffer`, `crate::md`, ... keep resolving inside this crate.
-use mdcore::{buffer, find, history, md};
+// The Markdown model lives in the shared `mdcore` crate; `crate::md`
+// keeps resolving inside this crate.
+use mdcore::md;
 
 use std::io::{self, Write};
 use std::path::PathBuf;
