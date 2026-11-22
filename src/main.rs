@@ -1,3 +1,10 @@
+//! mdperfect terminal Markdown editor.
+//!
+//! The process owns terminal setup and restoration; [`app::App`] owns editor
+//! state and rendering. Document positions are UTF-8 byte offsets throughout
+//! the core, with grapheme-aware movement at user interaction boundaries.
+#![warn(missing_docs)]
+
 mod app;
 mod buffer;
 mod clipboard;

@@ -1,6 +1,6 @@
 [package]
 name = "mdperfect"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A DOS-style dual-view Markdown editor for the terminal"
 license = "MIT"

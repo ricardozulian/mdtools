@@ -1,3 +1,8 @@
+//! Modal dialog models and renderer.
+//!
+//! Dialog values are retained as state and returned to [`crate::app::App`],
+//! which remains responsible for document mutations and filesystem actions.
+
 use std::path::{Path, PathBuf};
 
 use crate::term::input::{Action, Motion};
@@ -7,9 +12,13 @@ use crate::theme::Theme;
 /// What to do once a confirm/save flow completes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum After {
+    /// No follow-up action.
     None,
+    /// Create a blank document.
     New,
+    /// Open the file picker.
     ShowOpen,
+    /// Exit the application.
     Exit,
 }
 
@@ -17,12 +26,15 @@ pub enum After {
 
 /// Single-line text field with horizontal scrolling.
 pub struct TextInput {
+    /// UTF-8 field contents.
     pub value: String,
+    /// Caret byte offset within `value`.
     pub cursor: usize,
     scroll: usize,
 }
 
 impl TextInput {
+    /// Creates a field with its caret at the end of `value`.
     pub fn new(value: impl Into<String>) -> Self {
         let value = value.into();
         let cursor = value.len();
@@ -107,27 +119,40 @@ impl TextInput {
 
 // ---------------------------------------------------------------- dialogs
 
+/// Unsaved-change or overwrite confirmation state.
 pub struct ConfirmDialog {
+    /// Frame title.
     pub title: String,
+    /// Confirmation question.
     pub message: String,
     /// (label, hotkey)
     pub buttons: Vec<(String, char)>,
+    /// Selected button index.
     pub sel: usize,
+    /// Operation-specific confirmation payload.
     pub kind: ConfirmKind,
 }
 
+/// Confirmation operation and continuation data.
 pub enum ConfirmKind {
     /// Unsaved changes in the way of `after`: Save / Discard / Cancel.
-    Discard { after: After },
+    Discard {
+        /// Action to perform after saving or discarding.
+        after: After,
+    },
     /// Save As target exists: Yes / No. `prev` restores the file dialog on No.
     Overwrite {
+        /// Existing destination path.
         path: PathBuf,
+        /// Action to perform after a successful save.
         after: After,
+        /// Previous dialog restored when overwrite is declined.
         prev: Box<FileDialog>,
     },
 }
 
 impl ConfirmDialog {
+    /// Builds the Save/Discard/Cancel prompt for a modified document.
     pub fn discard(doc_name: &str, after: After) -> Self {
         ConfirmDialog {
             title: "Unsaved Changes".into(),
@@ -142,6 +167,7 @@ impl ConfirmDialog {
         }
     }
 
+    /// Builds the Yes/No prompt for an existing save destination.
     pub fn overwrite(path: PathBuf, after: After, prev: Box<FileDialog>) -> Self {
         let name = path
             .file_name()
@@ -158,25 +184,38 @@ impl ConfirmDialog {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+/// File dialog operation.
 pub enum FileMode {
+    /// Select a file to read.
     Open,
+    /// Select a destination to write.
     SaveAs,
 }
 
+/// File picker state shared by Open and Save As.
 pub struct FileDialog {
+    /// Current operation.
     pub mode: FileMode,
+    /// Directory being listed.
     pub dir: PathBuf,
+    /// File-name/path field.
     pub input: TextInput,
     /// (name, is_dir), ".." first, then dirs, then files.
     pub entries: Vec<(String, bool)>,
+    /// Selected directory-entry index.
     pub sel: usize,
+    /// Top visible directory-entry index.
     pub scroll: usize,
+    /// Whether keyboard focus is in the listing rather than the input.
     pub focus_list: bool,
+    /// Follow-up action after a successful save.
     pub after: After,
+    /// Last directory or validation error shown to the user.
     pub error: Option<String>,
 }
 
 impl FileDialog {
+    /// Creates a picker rooted at `dir` and loads its entries.
     pub fn new(mode: FileMode, dir: PathBuf, filename: &str, after: After) -> Self {
         let mut d = FileDialog {
             mode,
@@ -193,6 +232,7 @@ impl FileDialog {
         d
     }
 
+    /// Reloads and sorts the current directory listing.
     pub fn refresh(&mut self) {
         self.entries.clear();
         self.sel = 0;
@@ -222,6 +262,7 @@ impl FileDialog {
         }
     }
 
+    /// Changes directory and refreshes the listing.
     pub fn cd(&mut self, target: &Path) {
         if let Ok(canon) = std::fs::canonicalize(target) {
             self.dir = canon;
@@ -240,23 +281,36 @@ impl FileDialog {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+/// Keyboard focus within Find/Replace.
 pub enum FindFocus {
+    /// Search query field.
     Query,
+    /// Replacement field.
     Replace,
+    /// Match-case checkbox.
     Case,
+    /// Action buttons.
     Buttons,
 }
 
+/// Find and optional replacement dialog state.
 pub struct FindDialog {
+    /// Search query.
     pub query: TextInput,
+    /// Replacement text.
     pub replace: TextInput,
+    /// Whether replacement controls are enabled.
     pub with_replace: bool,
+    /// Whether matching is case-sensitive.
     pub match_case: bool,
+    /// Focused control group.
     pub focus: FindFocus,
+    /// Selected action button.
     pub button: usize,
 }
 
 impl FindDialog {
+    /// Creates Find or Find/Replace with an initial query.
     pub fn new(with_replace: bool, initial: &str) -> Self {
         FindDialog {
             query: TextInput::new(initial),
@@ -268,6 +322,7 @@ impl FindDialog {
         }
     }
 
+    /// Returns the action buttons available in the current mode.
     pub fn buttons(&self) -> &'static [(&'static str, char)] {
         if self.with_replace {
             &[("Find Next", 'f'), ("Replace", 'r'), ("Replace All", 'a')]
@@ -276,6 +331,7 @@ impl FindDialog {
         }
     }
 
+    /// Moves focus forward or backward through enabled controls.
     pub fn cycle_focus(&mut self, back: bool) {
         use FindFocus::*;
         let order: &[FindFocus] = if self.with_replace {
@@ -289,14 +345,18 @@ impl FindDialog {
     }
 }
 
+/// Table insertion dimensions dialog.
 pub struct TableDialog {
+    /// Number-of-columns field.
     pub cols: TextInput,
+    /// Number-of-body-rows field.
     pub rows: TextInput,
     /// 0 = columns field, 1 = rows field
     pub focus: u8,
 }
 
 impl TableDialog {
+    /// Creates a dialog with a two-column, two-row default.
     pub fn new() -> Self {
         TableDialog {
             cols: TextInput::new("2"),
@@ -305,6 +365,7 @@ impl TableDialog {
         }
     }
 
+    /// Parses validated dimensions, limited to 12 columns and 99 rows.
     pub fn dims(&self) -> Option<(usize, usize)> {
         let cols: usize = self.cols.value.trim().parse().ok()?;
         let rows: usize = self.rows.value.trim().parse().ok()?;
@@ -319,20 +380,26 @@ pub const BOX_PALETTE: &[&[&str]] = &[
     &["╭", "╮", "╰", "╯", "▲", "▼", "◄", "►", "•", "·", "█"],
 ];
 
+/// Box-drawing palette cursor state.
 pub struct BoxCharsDialog {
+    /// Selected palette row.
     pub row: usize,
+    /// Selected palette column.
     pub col: usize,
 }
 
 impl BoxCharsDialog {
+    /// Selects the first palette character.
     pub fn new() -> Self {
         BoxCharsDialog { row: 0, col: 0 }
     }
 
+    /// Returns the currently selected character.
     pub fn selected(&self) -> &'static str {
         BOX_PALETTE[self.row][self.col]
     }
 
+    /// Moves by row/column deltas with wraparound.
     pub fn nav(&mut self, dr: isize, dc: isize) {
         let rows = BOX_PALETTE.len() as isize;
         self.row = (self.row as isize + dr).rem_euclid(rows) as usize;
@@ -341,12 +408,19 @@ impl BoxCharsDialog {
     }
 }
 
+/// Active modal overlay.
 pub enum Dialog {
+    /// Application/version information.
     About,
+    /// Save/discard or overwrite confirmation.
     Confirm(ConfirmDialog),
+    /// Open or Save As picker.
     File(FileDialog),
+    /// Find or Find/Replace dialog.
     Find(FindDialog),
+    /// Table dimensions.
     Table(TableDialog),
+    /// Box-drawing palette.
     BoxChars(BoxCharsDialog),
 }
 
@@ -433,6 +507,12 @@ pub fn draw(screen: &mut Screen, theme: &Theme, dialog: &mut Dialog) -> Option<(
                 "for the terminal.",
                 "",
                 "Markup and formatted views, one document.",
+                "",
+                "Early release: keep important-file backups.",
+                "No autosave, recovery journal, or backups.",
+                "",
+                "Created by Ricardo Amaral",
+                "MIT License",
             ];
             let w = 48u16.min(sw.saturating_sub(4));
             let h = lines.len() as u16 + 4;

@@ -1,60 +1,103 @@
+//! Static menu definitions, keyboard navigation, hit testing, and rendering.
+
 use crate::term::screen::Screen;
 use crate::theme::Theme;
 
 /// Everything a menu item can ask the application to do.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
+    /// Start a blank document.
     New,
+    /// Open a document picker.
     Open,
+    /// Save to the current path.
     Save,
+    /// Choose a path and save.
     SaveAs,
+    /// Exit after any unsaved-change confirmation.
     Exit,
+    /// Undo one edit group.
     Undo,
+    /// Redo one edit group.
     Redo,
+    /// Cut the selection.
     Cut,
+    /// Copy the selection.
     Copy,
+    /// Paste clipboard text.
     Paste,
+    /// Select the entire source document.
     SelectAll,
+    /// Open Find.
     Find,
+    /// Open Find and Replace.
     Replace,
+    /// Repeat the previous search.
     FindNext,
+    /// Switch source/formatted presentation.
     ToggleView,
+    /// Switch between the bundled themes.
     ThemeToggle,
+    /// Show release and application information.
     About,
     /// Toggle inline formatting around the selection/caret.
     Bold,
+    /// Toggle emphasis.
     Italic,
+    /// Toggle combined strong emphasis.
     BoldItalic,
+    /// Toggle strikethrough.
     Strike,
+    /// Toggle inline code.
     InlineCode,
     /// Set the current line's heading level; 0 removes the heading.
     Heading(u8),
+    /// Open the table-dimension dialog.
     InsertTable,
+    /// Insert a horizontal rule paragraph.
     InsertRule,
+    /// Insert a Markdown link template.
     InsertLink,
+    /// Insert a fenced code block.
     InsertCodeBlock,
+    /// Open the box-character palette.
     BoxChars,
+    /// Insert a directory-tree template.
     TreeTemplate,
+    /// Convert selected indented lines to a box-drawing tree.
     SelectionToTree,
+    /// Toggle LF and CRLF output for the next save.
     LineEndings,
 }
 
+/// A separator or executable dropdown entry.
 pub enum MenuItem {
+    /// Non-selectable horizontal separator.
     Sep,
+    /// Selectable command entry.
     Item {
+        /// Display label.
         label: &'static str,
+        /// Accelerator character.
         hotkey: char,
+        /// Display-only shortcut hint.
         shortcut: &'static str,
+        /// Command dispatched on activation.
         cmd: Command,
     },
 }
 
+/// Static definition of one top-level menu.
 pub struct MenuDef {
+    /// Menu-bar title.
     pub title: &'static str,
+    /// Alt-key accelerator.
     pub hotkey: char,
+    /// Dropdown entries.
     pub items: &'static [MenuItem],
 }
 
+/// Complete application menu hierarchy.
 pub const MENUS: &[MenuDef] = &[
     MenuDef {
         title: "File",
@@ -313,6 +356,7 @@ pub fn title_col(index: usize) -> u16 {
     x
 }
 
+/// Finds a top-level menu by its Alt accelerator.
 pub fn menu_by_hotkey(c: char) -> Option<usize> {
     MENUS
         .iter()
@@ -328,15 +372,21 @@ pub fn title_at(x: u16) -> Option<usize> {
     })
 }
 
+/// Result of testing a terminal cell against an open dropdown.
 pub enum DropdownHit {
+    /// Cell belongs to the indexed menu item.
     Item(usize),
+    /// Cell is within the dropdown frame but not an item.
     Inside,
+    /// Cell is outside the dropdown.
     Outside,
 }
 
 /// Live values interpolated into menu labels.
 pub struct MenuCtx<'a> {
+    /// Current theme name interpolated into the View menu.
     pub theme_name: &'a str,
+    /// Current line-ending mode interpolated into the File menu.
     pub line_ending: &'a str,
 }
 
@@ -399,11 +449,14 @@ fn dropdown_inner_width(state: &MenuState, ctx: &MenuCtx) -> usize {
 
 /// Open-menu navigation state (the menu bar with one dropdown showing).
 pub struct MenuState {
+    /// Index of the open top-level menu.
     pub open: usize,
+    /// Index of the selected dropdown entry.
     pub sel: usize,
 }
 
 impl MenuState {
+    /// Opens a menu and selects its first executable entry.
     pub fn new(open: usize) -> Self {
         let mut s = MenuState { open, sel: 0 };
         s.sel = s.next_selectable(0, 1);
@@ -426,17 +479,20 @@ impl MenuState {
         0
     }
 
+    /// Moves selection by `dir`, wrapping and skipping separators.
     pub fn move_sel(&mut self, dir: isize) {
         let n = self.items().len() as isize;
         let next = (self.sel as isize + dir).rem_euclid(n) as usize;
         self.sel = self.next_selectable(next, dir);
     }
 
+    /// Switches top-level menus by `dir`, wrapping at both ends.
     pub fn switch_menu(&mut self, dir: isize) {
         let n = MENUS.len() as isize;
         *self = MenuState::new(((self.open as isize + dir).rem_euclid(n)) as usize);
     }
 
+    /// Returns the command under the current selection.
     pub fn selected_cmd(&self) -> Option<Command> {
         match self.items()[self.sel] {
             MenuItem::Item { cmd, .. } => Some(cmd),
@@ -444,6 +500,7 @@ impl MenuState {
         }
     }
 
+    /// Resolves a dropdown accelerator to its command.
     pub fn cmd_by_hotkey(&self, c: char) -> Option<Command> {
         let c = c.to_ascii_lowercase();
         self.items().iter().find_map(|it| match it {

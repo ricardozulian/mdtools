@@ -1,7 +1,10 @@
+//! Persistent menu-bar and status-line rendering.
+
 use crate::term::screen::Screen;
 use crate::theme::Theme;
 use crate::ui::menu::{MENUS, title_col};
 
+/// Draws the top-level menu titles and accelerator highlights.
 pub fn draw_menubar(screen: &mut Screen, theme: &Theme, open: Option<usize>) {
     let (w, _) = screen.size();
     screen.fill(0, 0, w, " ", theme.menubar);
@@ -31,15 +34,23 @@ pub fn draw_menubar(screen: &mut Screen, theme: &Theme, open: Option<usize>) {
     }
 }
 
+/// Dynamic values rendered in the bottom status line.
 pub struct StatusInfo<'a> {
+    /// Temporary operation result, replacing normal hints when present.
     pub message: Option<&'a str>,
+    /// One-based logical line number.
     pub line: usize,
+    /// One-based visual column number.
     pub col: usize,
+    /// Whether the document differs from its last successful save/load.
     pub modified: bool,
+    /// Current view name.
     pub view_label: &'a str,
+    /// Current save line-ending mode.
     pub eol_label: &'a str,
 }
 
+/// Draws shortcut hints, position, modification state, view, and line endings.
 pub fn draw_status(screen: &mut Screen, theme: &Theme, info: &StatusInfo) {
     let (w, h) = screen.size();
     if h < 2 {

@@ -1,11 +1,19 @@
+//! Source-buffer undo and redo with typing/backspace coalescing.
+//!
+//! History stores reversible byte-range edits. Cursor motion and mode changes
+//! close the active group so unrelated user operations remain separate steps.
+
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::buffer::{Edit, TextBuffer};
 
 /// One undo step: a batch of edits applied together, plus cursor restore points.
 pub struct EditGroup {
+    /// Mutations in the order originally applied.
     pub edits: Vec<Edit>,
+    /// Caret byte offset before the group.
     pub cursor_before: usize,
+    /// Caret byte offset after the group.
     pub cursor_after: usize,
 }
 
@@ -36,6 +44,7 @@ pub struct History {
 }
 
 impl History {
+    /// Creates empty undo and redo stacks.
     pub fn new() -> Self {
         History {
             undo: Vec::new(),
@@ -50,6 +59,9 @@ impl History {
         self.open = false;
     }
 
+    /// Records a reversible edit and coalesces compatible adjacent typing.
+    ///
+    /// Recording any new edit clears the redo stack.
     pub fn record(&mut self, edit: Edit, cursor_before: usize, cursor_after: usize) {
         self.redo.clear();
         let kind = classify(&edit);
@@ -78,6 +90,7 @@ impl History {
         self.open = opens;
     }
 
+    /// Reverts the newest group and returns its pre-edit caret offset.
     pub fn undo(&mut self, buf: &mut TextBuffer) -> Option<usize> {
         self.open = false;
         let group = self.undo.pop()?;
@@ -89,6 +102,7 @@ impl History {
         Some(cursor)
     }
 
+    /// Reapplies the newest reverted group and returns its final caret offset.
     pub fn redo(&mut self, buf: &mut TextBuffer) -> Option<usize> {
         self.open = false;
         let group = self.redo.pop()?;

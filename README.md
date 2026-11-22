@@ -1,8 +1,30 @@
 # mdperfect
 
 A Markdown editor for the terminal that works like the editors you miss:
-MS-DOS Edit's interface, WordPerfect's simplicity. One small static binary
+MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
 (~1 MB) for Windows, macOS and Linux.
+
+> [!WARNING]
+> **Version 0.1.0 is early software. Use it on copies of important files.**
+> mdperfect has no autosave, recovery journal, backup-file rotation, or crash
+> recovery. Saving writes directly to the selected path; a process crash,
+> power loss, full disk, storage error, or operating-system failure during a
+> save can leave that file incomplete or empty. Keep important documents in
+> version control or another backup system and verify saved output before
+> relying on it.
+>
+> Formatted-view editing is new and deliberately blocks edits in tables and
+> raw HTML, which must be changed in Markup view. Complex or unusual Markdown
+> may not map exactly as expected. Files must be valid UTF-8 text. Version
+> 0.1.0 should be considered suitable for evaluation and backed-up work, not
+> as the only copy of irreplaceable data.
+
+<p align="center">
+  <img src="assets/mdperfect.png"
+       alt="mdperfect editing Markdown in its formatted terminal view"
+       width="900">
+</p>
+
 
 ```
  File  Edit  View  Help
@@ -90,11 +112,36 @@ cargo build --release   # ~1 MB binary in target/release
 Full from-scratch instructions (toolchain setup and system-wide install
 for Windows, macOS and Linux) are in [BUILDING.md](BUILDING.md).
 
+## Version and compatibility
+
+- This is the initial `0.1.0` release. Behavior, shortcuts, configuration,
+  and formatted-view editing rules may change in later `0.x` releases.
+- Building requires Rust 1.88 or newer because the project uses Rust 2024.
+  The checked-in `Cargo.lock` fixes the dependency versions used by this
+  release.
+- Documents remain plain UTF-8 Markdown; mdperfect has no proprietary file
+  format. Invalid UTF-8 files are rejected instead of being converted.
+- Automated checks cover current stable Rust on Windows, macOS, and Ubuntu.
+  Terminal behavior still varies by emulator, shell, keyboard protocol,
+  remote session, and multiplexer.
+- Opening preserves detected LF or CRLF line endings. Changing File -> Line
+  Endings intentionally rewrites the whole file with the selected style on
+  the next save.
+
 ## Terminal notes
 
 - **Windows**: works in Windows Terminal and legacy conhost.
 - **macOS Terminal.app**: Option+letter types accented characters by
   default — use `F10` for the menus, or enable "Use Option as Meta key".
+- **Linux / legacy terminals**: `Ctrl+I` and Tab can be indistinguishable.
+  The terminal keeps that old secret, not mdperfect; use Format -> Italic
+  when `Ctrl+I` arrives as Tab.
+- **Zellij and other multiplexers** may capture Alt+letter or Ctrl+letter
+  shortcuts before mdperfect receives them. Use `F10` and the menus as the
+  reliable fallback.
+- **Small terminals**: modal dialogs require at least 50 columns by 16 rows.
+  Resize the terminal or press `Esc` when the status line shows the size
+  warning.
 - **Mouse capture** takes over the terminal's own text selection; use
   `Shift+drag` for the terminal's native selection, or just select with
   the keyboard.

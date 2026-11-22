@@ -25,7 +25,6 @@
 Thumbs.db
 Desktop.ini
 ehthumbs.db
-.gitignore
 $RECYCLE.BIN/
 
 # Local environment and secrets
@@ -51,12 +50,16 @@ $RECYCLE.BIN/
 *.dump
 
 # Generated archives and release packages
+/mdperfect-*-windows-*.exe
 *.zip
 *.tar
 *.tar.gz
 *.tgz
 *.7z
 *.rar
+
+# Local revision inputs
+/user_inputs/
 
 # Rust profiling / coverage outputs
 *.profraw
@@ -69,4 +72,3 @@ tarpaulin-report.html
 /.pytest_cache/
 /.mypy_cache/
 /.ruff_cache/
-

@@ -9,21 +9,37 @@ use pulldown_cmark::{Event, Parser, Tag};
 use crate::md::parse::options;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Semantic source-highlight category.
 pub enum Hl {
+    /// Heading block and marker.
     Heading,
+    /// Strong-emphasis range.
     Bold,
+    /// Emphasis range.
     Italic,
+    /// Strikethrough range.
     Strike,
+    /// Inline code range.
     CodeSpan,
+    /// Fenced or indented code block.
     CodeBlock,
+    /// Link or image range.
     Link,
+    /// Unordered, ordered, or task-list marker.
     ListMarker,
+    /// Block-quote prefix.
     QuoteMarker,
+    /// GFM table.
     Table,
+    /// Horizontal rule.
     Rule,
+    /// Raw HTML.
     Html,
+    /// YAML front matter or metadata delimiter.
     Meta,
+    /// YAML key prefix.
     YamlKey,
+    /// YAML comment.
     YamlComment,
 }
 

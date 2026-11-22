@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::md::parse::{Block, BlockKind, Span, SpanText};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Relationship between displayed text and the Markdown source.
 pub enum SourceMap {
     /// Display grapheme k corresponds to grapheme k of `src[range]`
     /// (display text may sanitize tabs to spaces, grapheme-for-grapheme).
@@ -19,14 +20,20 @@ pub enum SourceMap {
 }
 
 #[derive(Debug, Clone)]
+/// One styled run placed on a visual line.
 pub struct Segment {
+    /// Starting terminal column.
     pub col: u16,
+    /// Display text after any grapheme-preserving sanitization.
     pub text: String,
+    /// Inline formatting flags from [`crate::md::parse::flags`].
     pub flags: u8,
+    /// Source bytes or source anchor represented by this run.
     pub source: SourceMap,
 }
 
 impl Segment {
+    /// Returns terminal display width in cells.
     pub fn width(&self) -> u16 {
         self.text.width() as u16
     }
@@ -37,15 +44,21 @@ impl Segment {
 }
 
 #[derive(Debug, Clone)]
+/// One formatted terminal row.
 pub struct VisualLine {
+    /// Index of the owning parsed block.
     pub block: usize,
     /// Where the caret lands when this line has no addressable text.
     pub anchor: usize,
+    /// Ordered display segments on this row.
     pub segments: Vec<Segment>,
 }
 
+/// Complete formatted projection at one viewport width.
 pub struct Layout {
+    /// Formatted rows in display order.
     pub lines: Vec<VisualLine>,
+    /// Layout width in terminal cells.
     pub width: u16,
 }
 
@@ -568,6 +581,7 @@ fn line_anchor(segs: &[Segment], fallback: usize) -> usize {
         .unwrap_or(fallback)
 }
 
+/// Builds a formatted, source-mapped layout for parsed Markdown blocks.
 pub fn layout(src: &str, blocks: &[Block], width: u16) -> Layout {
     let width = width.max(16);
     let mut b = Builder {

@@ -12,14 +12,19 @@ use crate::md::parse::{self, Block, BlockKind, flags};
 use crate::term::screen::{Screen, Style};
 use crate::theme::Theme;
 
+/// Cached parse/layout state for the formatted editor view.
 pub struct Formatted {
+    /// Parsed Markdown blocks for the cached buffer generation.
     pub blocks: Vec<Block>,
+    /// Current source-mapped terminal layout.
     pub layout: Layout,
     version: u64,
+    /// Top visible formatted row.
     pub scroll: usize,
 }
 
 impl Formatted {
+    /// Creates an empty cache that is invalid until first use.
     pub fn new() -> Self {
         Formatted {
             blocks: Vec::new(),
@@ -42,10 +47,12 @@ impl Formatted {
         self.version = buffer.version();
     }
 
+    /// Projects a source byte offset to a formatted row and column.
     pub fn visual_of(&self, src: &str, offset: usize) -> (usize, u16) {
         self.layout.visual_of(src, offset)
     }
 
+    /// Projects a formatted row and column back to a source byte offset.
     pub fn offset_at(&self, src: &str, row: usize, col: u16) -> usize {
         self.layout.offset_at(src, row, col)
     }
@@ -89,6 +96,7 @@ impl Formatted {
         self.offset_at(buffer.text(), r, c)
     }
 
+    /// Returns the number of formatted visual lines.
     pub fn line_count(&self) -> usize {
         self.layout.lines.len()
     }
@@ -105,6 +113,7 @@ impl Formatted {
         }
     }
 
+    /// Draws the formatted viewport and updates the hardware cursor target.
     pub fn draw(
         &self,
         screen: &mut Screen,

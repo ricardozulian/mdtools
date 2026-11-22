@@ -1,3 +1,9 @@
+//! UTF-8 document storage and byte-offset navigation primitives.
+//!
+//! Buffer text is normalized to LF internally. Every accepted offset and edit
+//! boundary must be a UTF-8 character boundary; user movement is additionally
+//! snapped to extended grapheme boundaries.
+
 use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -5,8 +11,11 @@ use unicode_segmentation::UnicodeSegmentation;
 /// A single reversible mutation of the buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
+    /// Byte offset where the replacement began.
     pub start: usize,
+    /// Source text removed by the mutation.
     pub removed: String,
+    /// Replacement text inserted by the mutation.
     pub inserted: String,
 }
 
@@ -20,10 +29,14 @@ pub struct TextBuffer {
 }
 
 impl TextBuffer {
+    /// Creates an empty LF-normalized document.
     pub fn new() -> Self {
         Self::from_string(String::new())
     }
 
+    /// Creates a document from already LF-normalized UTF-8 text.
+    ///
+    /// The caller must remove carriage returns before construction.
     pub fn from_string(text: String) -> Self {
         debug_assert!(!text.contains('\r'), "buffer text must be LF-normalized");
         let mut b = TextBuffer {
@@ -45,22 +58,27 @@ impl TextBuffer {
         }
     }
 
+    /// Returns the complete source document.
     pub fn text(&self) -> &str {
         &self.text
     }
 
+    /// Returns the source length in bytes.
     pub fn len(&self) -> usize {
         self.text.len()
     }
 
+    /// Returns the mutation generation used to invalidate derived views.
     pub fn version(&self) -> u64 {
         self.version
     }
 
+    /// Returns the number of logical lines, including a final empty line.
     pub fn line_count(&self) -> usize {
         self.line_starts.len()
     }
 
+    /// Returns the byte offset where `line` begins.
     pub fn line_start(&self, line: usize) -> usize {
         self.line_starts[line]
     }
@@ -76,6 +94,7 @@ impl TextBuffer {
         start..end
     }
 
+    /// Returns the content of `line` without its trailing newline.
     pub fn line(&self, line: usize) -> &str {
         &self.text[self.line_range(line)]
     }
@@ -104,6 +123,7 @@ impl TextBuffer {
         }
     }
 
+    /// Returns the previous extended-grapheme boundary at or before `offset`.
     pub fn prev_grapheme(&self, offset: usize) -> usize {
         self.text[..offset]
             .grapheme_indices(true)
@@ -112,6 +132,7 @@ impl TextBuffer {
             .unwrap_or(0)
     }
 
+    /// Returns the next extended-grapheme boundary at or after `offset`.
     pub fn next_grapheme(&self, offset: usize) -> usize {
         self.text[offset..]
             .graphemes(true)

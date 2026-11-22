@@ -1,3 +1,9 @@
+//! Editor orchestration, commands, persistence, movement, and rendering.
+//!
+//! [`App`] is the mutation router for the application. Both source and
+//! formatted views ultimately edit the same [`TextBuffer`], and all recorded
+//! document changes pass through `apply_edit` so undo history stays coherent.
+
 use std::io;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -26,14 +32,21 @@ use crate::view::formatted::Formatted;
 
 const TAB_STOP: usize = 4;
 
+/// Current input-routing destination.
 pub enum Focus {
+    /// Main document editor.
     Editor,
+    /// Open menu bar/dropdown.
     Menu(MenuState),
+    /// Active modal dialog.
     Dialog(Dialog),
 }
 
+/// Complete mutable application state.
 pub struct App {
+    /// Canonical LF-normalized Markdown source.
     pub buffer: TextBuffer,
+    /// Undo/redo history over source mutations.
     pub history: History,
     /// Byte offset — the single source of truth for the caret in every view.
     pub cursor: usize,
@@ -46,19 +59,26 @@ pub struct App {
     /// Text-area size from the last draw; used by paging and re-layout.
     view_rows: usize,
     view_cols: u16,
+    /// Whether the document differs from its last successful load/save.
     pub modified: bool,
+    /// Current document path, or `None` for an untitled document.
     pub path: Option<PathBuf>,
     crlf: bool,
+    /// Active color palette.
     pub theme: &'static Theme,
+    /// Current input-routing destination.
     pub focus: Focus,
+    /// Set after a confirmed quit request.
     pub want_quit: bool,
     status_msg: Option<String>,
     /// Markup-view highlight ranges, cached per buffer version.
     highlights: Vec<(Range<usize>, Hl)>,
     hl_version: u64,
+    /// Active raw or formatted document view.
     pub view: ViewMode,
     formatted: Formatted,
     clipboard: Clipboard,
+    /// Most recent search query and case-sensitivity setting.
     pub last_search: Option<(String, bool)>,
     last_replace: String,
     /// False right after wheel scrolling so the viewport doesn't snap
@@ -67,6 +87,10 @@ pub struct App {
 }
 
 impl App {
+    /// Creates an editor and optionally opens a UTF-8 text file.
+    ///
+    /// CRLF and lone-CR endings are normalized to LF in memory. A read error
+    /// other than a missing path is returned without entering terminal mode.
     pub fn new(path: Option<PathBuf>) -> io::Result<Self> {
         let (text, crlf, status_msg) = match &path {
             Some(p) => match std::fs::read_to_string(p) {
@@ -118,6 +142,7 @@ impl App {
             .unwrap_or_else(|| "Untitled".to_string())
     }
 
+    /// Returns the non-empty selection as an ordered source-byte range.
     pub fn sel_range(&self) -> Option<Range<usize>> {
         let a = self.anchor?;
         if a == self.cursor {
@@ -183,6 +208,7 @@ impl App {
 
     // ------------------------------------------------------------ input routing
 
+    /// Routes one semantic input action through the active focus state.
     pub fn handle(&mut self, action: Action) {
         self.status_msg = None;
         self.follow_cursor =
@@ -962,6 +988,7 @@ impl App {
 
     // ------------------------------------------------------------ commands
 
+    /// Executes a menu command against the current editor state.
     pub fn execute(&mut self, cmd: Command) {
         match cmd {
             Command::New => {
@@ -1454,6 +1481,7 @@ impl App {
         }
     }
 
+    /// Saves to the current path or opens Save As for an untitled document.
     pub fn save(&mut self) {
         if let Some(path) = self.path.clone() {
             self.write_to(path, After::None);
@@ -1468,6 +1496,9 @@ impl App {
         if self.crlf {
             out = out.replace('\n', "\r\n");
         }
+        // Version 0.1.0 writes directly to the destination. A failed write
+        // can therefore leave a truncated file; README.md documents this
+        // limitation until atomic temporary-file replacement is implemented.
         match std::fs::write(&path, out) {
             Ok(()) => {
                 self.path = Some(path);
@@ -1887,9 +1918,29 @@ impl App {
                 }
                 let max_row = self.formatted.line_count().saturating_sub(1) as isize;
                 let target = (row as isize + delta).clamp(0, max_row) as usize;
-                self.cursor = self
-                    .formatted
-                    .offset_at(self.buffer.text(), target, goal as u16);
+                if target != row {
+                    let step = delta.signum();
+                    let mut probe = target as isize;
+                    while (0..=max_row).contains(&probe) {
+                        let candidate = self.formatted.offset_at(
+                            self.buffer.text(),
+                            probe as usize,
+                            goal as u16,
+                        );
+                        let (candidate_row, _) =
+                            self.formatted.visual_of(self.buffer.text(), candidate);
+                        let reached = if step < 0 {
+                            candidate_row < row && candidate_row <= target
+                        } else {
+                            candidate_row > row && candidate_row >= target
+                        };
+                        if reached {
+                            self.cursor = candidate;
+                            break;
+                        }
+                        probe += step;
+                    }
+                }
                 self.goal_col = Some(goal);
             }
         }
@@ -1932,6 +1983,7 @@ impl App {
 
     // ------------------------------------------------------------ drawing
 
+    /// Renders the complete application frame into the screen back buffer.
     pub fn draw(&mut self, screen: &mut Screen) {
         let (w, h) = screen.size();
         if w == 0 || h < 3 {
@@ -1997,9 +2049,13 @@ impl App {
             self.buffer.line(line),
             self.cursor - self.buffer.line_start(line),
         );
+        // Dialog layouts use fixed-format controls. Keep them closed visually
+        // below their safe canvas size while still accepting Esc or a resize.
+        let overlay_too_small = !matches!(self.focus, Focus::Editor) && (w < 50 || h < 16);
         let menu_hint = "Arrows=Navigate  Enter=Select  Esc=Close";
-        let message = match &self.focus {
-            Focus::Menu(_) => Some(menu_hint),
+        let message = match (&self.focus, overlay_too_small) {
+            (_, true) => Some("Resize terminal to at least 50x16  Esc=Close"),
+            (Focus::Menu(_), false) => Some(menu_hint),
             _ => self.status_msg.as_deref(),
         };
         chrome::draw_status(
@@ -2025,7 +2081,7 @@ impl App {
         // hardware cursor: editor caret, dialog field caret, or hidden
         match &mut self.focus {
             Focus::Editor => screen.set_cursor(caret),
-            Focus::Menu(ms) => {
+            Focus::Menu(ms) if !overlay_too_small => {
                 let theme = self.theme;
                 let ctx = MenuCtx {
                     theme_name: theme.name,
@@ -2034,10 +2090,11 @@ impl App {
                 menu::draw_dropdown(screen, theme, ms, &ctx);
                 screen.set_cursor(None);
             }
-            Focus::Dialog(d) => {
+            Focus::Dialog(d) if !overlay_too_small => {
                 let cursor = dialogs::draw(screen, self.theme, d);
                 screen.set_cursor(cursor);
             }
+            Focus::Menu(_) | Focus::Dialog(_) => screen.set_cursor(None),
         }
     }
 
@@ -2457,6 +2514,34 @@ mod tests {
     }
 
     #[test]
+    fn formatted_up_skips_unaddressable_blank_line() {
+        let src = "above\n\nbelow\n";
+        let mut a = fmt_app(src);
+        a.cursor = src.find("below").unwrap();
+
+        a.handle(Action::Move {
+            motion: Motion::Up,
+            select: false,
+        });
+
+        assert_eq!(a.cursor, src.find("above").unwrap());
+    }
+
+    #[test]
+    fn formatted_down_skips_table_header_separator() {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut a = fmt_app(src);
+        a.cursor = src.find('a').unwrap();
+
+        a.handle(Action::Move {
+            motion: Motion::Down,
+            select: false,
+        });
+
+        assert_eq!(a.cursor, src.find('1').unwrap());
+    }
+
+    #[test]
     fn undo_works_across_view_toggles() {
         let src = "plain text\n";
         let mut a = fmt_app(src);
@@ -2862,5 +2947,19 @@ mod tests {
         assert_eq!(a.scroll_row, 3);
         assert_eq!(a.cursor, 0);
         assert!(!a.follow_cursor);
+    }
+
+    #[test]
+    fn tiny_terminal_does_not_draw_oversized_overlays() {
+        let mut a = app_with("text");
+        let mut screen = Screen::new(20, 6);
+
+        a.focus = Focus::Dialog(Dialog::About);
+        a.draw(&mut screen);
+        assert!(screen.row_text(5).contains("Resize terminal"));
+
+        a.focus = Focus::Menu(MenuState::new(0));
+        a.draw(&mut screen);
+        assert!(screen.row_text(5).contains("Resize terminal"));
     }
 }

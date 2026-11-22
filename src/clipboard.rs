@@ -10,11 +10,13 @@ enum Backend {
     Osc52,
 }
 
+/// System clipboard adapter with an OSC 52 fallback for remote sessions.
 pub struct Clipboard {
     backend: Backend,
 }
 
 impl Clipboard {
+    /// Selects the native backend locally and OSC 52 under SSH.
     pub fn new() -> Self {
         let force_osc52 =
             std::env::var_os("SSH_TTY").is_some() || std::env::var_os("SSH_CONNECTION").is_some();
@@ -29,6 +31,10 @@ impl Clipboard {
         Clipboard { backend }
     }
 
+    /// Reads text from the native clipboard, if supported by the backend.
+    ///
+    /// OSC 52 sessions return `None` because clipboard reads are not broadly
+    /// supported or safely permissioned by terminal emulators.
     pub fn get(&mut self) -> Option<String> {
         match &mut self.backend {
             Backend::Arboard(c) => c.get_text().ok(),

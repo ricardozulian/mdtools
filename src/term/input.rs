@@ -1,67 +1,115 @@
+//! Platform-neutral editor actions translated from terminal input events.
+
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Logical caret motions independent of terminal key codes.
 pub enum Motion {
+    /// Move one visible grapheme left.
     Left,
+    /// Move one visible grapheme right.
     Right,
+    /// Move one visual line up.
     Up,
+    /// Move one visual line down.
     Down,
+    /// Move to the previous word boundary.
     WordLeft,
+    /// Move to the next word boundary.
     WordRight,
+    /// Move to the beginning of the logical or visual line.
     Home,
+    /// Move to the end of the logical or visual line.
     End,
+    /// Move one viewport upward.
     PageUp,
+    /// Move one viewport downward.
     PageDown,
+    /// Move to the beginning of the document.
     DocHome,
+    /// Move to the end of the document.
     DocEnd,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Semantic input consumed by the editor state machine.
 pub enum Action {
+    /// Ignore an event that has no editor meaning.
     None,
+    /// Insert one Unicode scalar value.
     Insert(char),
+    /// Activate or insert a line/paragraph break.
     Enter,
+    /// Move focus or insert a tab according to context.
     Tab,
+    /// Remove content before the caret.
     Backspace,
+    /// Remove content after the caret.
     Delete,
+    /// Move the caret, optionally extending the selection.
     Move {
+        /// Requested logical motion.
         motion: Motion,
+        /// Whether the existing anchor should extend the selection.
         select: bool,
     },
+    /// Undo the latest edit group.
     Undo,
+    /// Redo the latest reverted edit group.
     Redo,
+    /// Select the complete document.
     SelectAll,
+    /// Cut the current selection.
     Cut,
+    /// Copy the current selection.
     Copy,
+    /// Paste clipboard text.
     Paste,
-    /// F10 -> Menu(None); Alt+letter -> Menu(Some(letter))
+    /// Open the menu bar; `None` means F10 and `Some` carries an Alt hotkey.
     Menu(Option<char>),
+    /// Switch between markup and formatted views.
     ToggleView,
+    /// Save to the current path.
     Save,
+    /// Request application exit.
     Quit,
+    /// Cancel the current mode, dialog, menu, or selection.
     Escape,
+    /// Resize the terminal viewport to `(width, height)` cells.
     Resize(u16, u16),
+    /// Open the Find dialog.
     Find,
+    /// Open the Replace dialog.
     ReplaceDlg,
+    /// Repeat the most recent search.
     FindNext,
+    /// Toggle bold formatting.
     Bold,
+    /// Toggle italic formatting.
     Italic,
-    /// Left button press; select extends the selection (Shift+click)
+    /// Handle a left-button press; Shift extends the selection.
     Click {
+        /// Terminal column.
         x: u16,
+        /// Terminal row.
         y: u16,
+        /// Whether to extend the current selection.
         select: bool,
     },
+    /// Extend a mouse selection to a terminal cell.
     Drag {
+        /// Terminal column.
         x: u16,
+        /// Terminal row.
         y: u16,
     },
-    /// Positive scrolls down
+    /// Scroll by rows; positive values scroll down.
     Wheel(i16),
 }
 
+/// Converts a crossterm event into one semantic editor action.
 pub fn translate(ev: &Event) -> Action {
     match ev {
         Event::Resize(w, h) => Action::Resize(*w, *h),

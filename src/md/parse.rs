@@ -6,15 +6,22 @@ use std::ops::Range;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
+/// Bit flags describing inline Markdown styles.
 pub mod flags {
+    /// Strong emphasis.
     pub const BOLD: u8 = 1;
+    /// Emphasis.
     pub const ITALIC: u8 = 1 << 1;
+    /// Strikethrough.
     pub const STRIKE: u8 = 1 << 2;
+    /// Inline code.
     pub const CODE: u8 = 1 << 3;
+    /// Link text.
     pub const LINK: u8 = 1 << 4;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// How a parsed span obtains its displayed text.
 pub enum SpanText {
     /// Display text is exactly `src[range]` — the common case, and the
     /// only kind the cursor can enter grapheme-by-grapheme.
@@ -27,13 +34,18 @@ pub enum SpanText {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Inline content with style flags and a source-byte relationship.
 pub struct Span {
+    /// Whether display text is source-backed, generated, or a line break.
     pub text: SpanText,
+    /// Combined inline [`flags`].
     pub flags: u8,
+    /// Source range, or source anchor range for synthetic content.
     pub range: Range<usize>,
 }
 
 impl Span {
+    /// Resolves the text displayed for this span.
     pub fn display<'a>(&'a self, src: &'a str) -> &'a str {
         match &self.text {
             SpanText::Verbatim => &src[self.range.clone()],
@@ -46,11 +58,13 @@ impl Span {
 /// List-item context carried by blocks inside a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListCtx {
+    /// Zero-based nesting depth.
     pub depth: usize,
     /// The literal source marker ("- ", "3. ").
     pub marker: String,
     /// True on the item's first block — the one that displays the marker.
     pub first: bool,
+    /// Task-list state: `Some(true)` checked, `Some(false)` unchecked.
     pub task: Option<bool>,
 }
 
@@ -72,32 +86,51 @@ impl ListCtx {
     }
 }
 
+/// Inline spans belonging to one table cell.
 pub type CellSpans = Vec<Span>;
 
 #[derive(Debug, Clone, PartialEq)]
+/// Supported block-level Markdown presentation.
 pub enum BlockKind {
+    /// Normal paragraph text.
     Paragraph,
+    /// Heading with a one-based level.
     Heading(u8),
+    /// Fenced or indented code.
     CodeBlock,
+    /// GFM table model.
     Table {
+        /// Column alignment declarations.
         alignments: Vec<Alignment>,
+        /// Header cells.
         head: Vec<CellSpans>,
+        /// Body rows and cells.
         rows: Vec<Vec<CellSpans>>,
     },
+    /// Horizontal rule.
     Rule,
+    /// Raw HTML block.
     Html,
+    /// YAML-style metadata block.
     Metadata,
 }
 
 #[derive(Debug, Clone, PartialEq)]
+/// Parsed block plus source and nesting context.
 pub struct Block {
+    /// Block presentation kind.
     pub kind: BlockKind,
+    /// Number of containing block quotes.
     pub quote_depth: usize,
+    /// Containing list-item context, when applicable.
     pub list: Option<ListCtx>,
+    /// Complete source-byte range occupied by the block.
     pub range: Range<usize>,
+    /// Inline display spans in source order.
     pub spans: Vec<Span>,
 }
 
+/// Returns the CommonMark/GFM extensions enabled by mdperfect.
 pub fn options() -> Options {
     Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
@@ -487,6 +520,7 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// Parses Markdown into source-mapped display blocks.
 pub fn parse(src: &str) -> Vec<Block> {
     Builder::new(src).build()
 }

@@ -1,3 +1,8 @@
+//! Double-buffered terminal screen with Unicode-width-aware cell handling.
+//!
+//! Wide graphemes occupy a leading cell plus continuation cells. Overwriting
+//! either half clears the complete previous grapheme to avoid display debris.
+
 use std::io::{self, Write};
 
 use crossterm::{
@@ -7,27 +12,40 @@ use crossterm::{
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+/// Bit flags for terminal text attributes.
 pub mod attr {
+    /// Bold or increased-intensity text.
     pub const BOLD: u8 = 1;
+    /// Italic text where supported.
     pub const ITALIC: u8 = 1 << 1;
+    /// Underlined text.
     pub const UNDERLINE: u8 = 1 << 2;
+    /// Swapped foreground and background colors.
     pub const REVERSE: u8 = 1 << 3;
+    /// Dim or decreased-intensity text.
     pub const DIM: u8 = 1 << 4;
+    /// Struck-through text where supported.
     pub const STRIKE: u8 = 1 << 5;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Foreground, background, and text attributes for a terminal cell.
 pub struct Style {
+    /// Foreground color.
     pub fg: Color,
+    /// Background color.
     pub bg: Color,
+    /// Combined [`attr`] flags.
     pub attrs: u8,
 }
 
 impl Style {
+    /// Creates an attribute-free style with the supplied colors.
     pub const fn new(fg: Color, bg: Color) -> Self {
         Style { fg, bg, attrs: 0 }
     }
 
+    /// Returns the style with additional attribute flags enabled.
     pub const fn with(self, attrs: u8) -> Self {
         Style {
             fg: self.fg,
@@ -71,6 +89,7 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// Creates blank front and back buffers for a terminal of `w` by `h` cells.
     pub fn new(w: u16, h: u16) -> Self {
         let blank = Cell::blank(Style::new(Color::Reset, Color::Reset));
         let n = w as usize * h as usize;
@@ -84,14 +103,17 @@ impl Screen {
         }
     }
 
+    /// Returns the current terminal dimensions in cells.
     pub fn size(&self) -> (u16, u16) {
         (self.w, self.h)
     }
 
+    /// Recreates the buffers for a new terminal size.
     pub fn resize(&mut self, w: u16, h: u16) {
         *self = Screen::new(w, h);
     }
 
+    /// Sets the hardware cursor target, or hides it with `None`.
     pub fn set_cursor(&mut self, pos: Option<(u16, u16)>) {
         self.cursor = pos;
     }
@@ -152,6 +174,7 @@ impl Screen {
         cx
     }
 
+    /// Fills the half-open horizontal range `x0..x1` with one grapheme.
     pub fn fill(&mut self, x0: u16, y: u16, x1: u16, sym: &str, style: Style) {
         for x in x0..x1.min(self.w) {
             self.put(x, y, sym, style);
@@ -167,6 +190,7 @@ impl Screen {
         self.cells[i].style = style;
     }
 
+    /// Flushes changed cells and the requested cursor state to `out`.
     pub fn flush(&mut self, out: &mut impl Write) -> io::Result<()> {
         queue!(out, cursor::Hide)?;
         let mut cur_style: Option<Style> = None;
