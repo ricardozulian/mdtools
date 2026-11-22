@@ -43,6 +43,12 @@ pub struct History {
     open: bool,
 }
 
+impl Default for History {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl History {
     /// Creates empty undo and redo stacks.
     pub fn new() -> Self {

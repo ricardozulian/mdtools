@@ -6,6 +6,7 @@ license.workspace = true
 description = "A DOS-style dual-view Markdown editor for the terminal"
 
 [dependencies]
+mdcore = { path = "../mdcore" }
 arboard = { workspace = true, features = ["windows-sys", "core-graphics"] }
 crossterm = "0.29.0"
 dirs = "6.0.0"

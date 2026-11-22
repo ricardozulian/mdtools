@@ -1,0 +1,15 @@
+//! Shared Markdown editing core for mdperfect (terminal) and mdpad (GUI).
+//!
+//! Nothing here depends on a terminal or a GUI toolkit. Document positions
+//! are UTF-8 byte offsets into one LF-normalized buffer; each front end
+//! derives its own screen coordinates from them.
+#![warn(missing_docs)]
+
+/// The document text buffer and its line index.
+pub mod buffer;
+/// Plain-text search with wrap-around.
+pub mod find;
+/// Undo/redo history with word-level coalescing.
+pub mod history;
+/// Markdown parsing, highlighting, cell layout and YAML support.
+pub mod md;

@@ -28,6 +28,12 @@ pub struct TextBuffer {
     version: u64,
 }
 
+impl Default for TextBuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TextBuffer {
     /// Creates an empty LF-normalized document.
     pub fn new() -> Self {
@@ -66,6 +72,11 @@ impl TextBuffer {
     /// Returns the source length in bytes.
     pub fn len(&self) -> usize {
         self.text.len()
+    }
+
+    /// Returns true when the document has no text.
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
     }
 
     /// Returns the mutation generation used to invalidate derived views.
