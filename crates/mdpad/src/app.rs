@@ -1,0 +1,575 @@
+//! The mdpad application shell: menu bar, toolbar, status bar, file
+//! handling, unsaved-changes prompt and persistence around the editor.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use eframe::egui::{
+    self, Align, CentralPanel, Frame, Key, KeyboardShortcut, Layout, Margin, Modal, Modifiers,
+    Panel, RichText, Ui, ViewportCommand,
+};
+use mdcore::editor::{EditCmd, Editor, Inline, Notice};
+
+use crate::markup::MarkupView;
+use crate::theme::{DARK, LIGHT, PadTheme};
+use crate::widget::{self, EditorState};
+
+/// Seconds a status-bar notice stays visible.
+const NOTICE_SECS: f64 = 4.0;
+/// Entries in File → Open Recent.
+const RECENT_MAX: usize = 10;
+
+/// Every user command of the shell.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Cmd {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    LineEndings,
+    Exit,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Theme,
+    ZoomIn,
+    ZoomOut,
+    Inline(Inline),
+    Heading(u8),
+    Rule,
+    Link,
+    CodeBlock,
+    Tree,
+    SelectionToTree,
+    About,
+}
+
+/// Keyboard shortcuts. Entries with Shift come first so they win over the
+/// same key without Shift.
+const SHORTCUTS: &[(Modifiers, Key, Cmd)] = &[
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S, Cmd::SaveAs),
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z, Cmd::Redo),
+    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::X, Cmd::Inline(Inline::Strike)),
+    (Modifiers::COMMAND, Key::N, Cmd::New),
+    (Modifiers::COMMAND, Key::O, Cmd::Open),
+    (Modifiers::COMMAND, Key::S, Cmd::Save),
+    (Modifiers::COMMAND, Key::Q, Cmd::Exit),
+    (Modifiers::COMMAND, Key::Z, Cmd::Undo),
+    (Modifiers::COMMAND, Key::Y, Cmd::Redo),
+    (Modifiers::COMMAND, Key::A, Cmd::SelectAll),
+    (Modifiers::COMMAND, Key::B, Cmd::Inline(Inline::Bold)),
+    (Modifiers::COMMAND, Key::I, Cmd::Inline(Inline::Italic)),
+    (Modifiers::COMMAND, Key::K, Cmd::Link),
+    (Modifiers::COMMAND, Key::Num1, Cmd::Heading(1)),
+    (Modifiers::COMMAND, Key::Num2, Cmd::Heading(2)),
+    (Modifiers::COMMAND, Key::Num3, Cmd::Heading(3)),
+    (Modifiers::COMMAND, Key::Num0, Cmd::Heading(0)),
+    (Modifiers::COMMAND, Key::Plus, Cmd::ZoomIn),
+    (Modifiers::COMMAND, Key::Equals, Cmd::ZoomIn),
+    (Modifiers::COMMAND, Key::Minus, Cmd::ZoomOut),
+];
+
+fn shortcut_text(ctx: &egui::Context, cmd: Cmd) -> String {
+    SHORTCUTS
+        .iter()
+        .find(|(_, _, c)| *c == cmd)
+        .map(|(m, k, _)| ctx.format_shortcut(&KeyboardShortcut::new(*m, *k)))
+        .unwrap_or_default()
+}
+
+/// What to do once unsaved changes are resolved.
+#[derive(Clone, Debug)]
+enum Pending {
+    New,
+    Open(Option<PathBuf>),
+    Exit,
+}
+
+/// The application.
+pub struct MdPad {
+    ed: Editor,
+    markup: MarkupView,
+    editor: EditorState,
+    theme: &'static PadTheme,
+    notice: Option<(String, f64)>,
+    prompt: Option<Pending>,
+    allow_close: bool,
+    title: String,
+    recent: Vec<PathBuf>,
+    about: bool,
+}
+
+impl MdPad {
+    /// Creates the app, restoring theme and recent files, and opens `path`.
+    pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>) -> Self {
+        crate::fonts::install(&cc.egui_ctx);
+        let storage = cc.storage;
+        let get = |k: &str| storage.and_then(|s| s.get_string(k)).unwrap_or_default();
+        let theme = PadTheme::by_name(&get("theme"));
+        cc.egui_ctx.set_visuals(theme.visuals());
+        let recent = get("recent")
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(PathBuf::from)
+            .collect();
+        let mut app = MdPad {
+            ed: Editor::new(),
+            markup: MarkupView::new(&cc.egui_ctx),
+            editor: EditorState::default(),
+            theme,
+            notice: None,
+            prompt: None,
+            allow_close: false,
+            title: String::new(),
+            recent,
+            about: false,
+        };
+        if let Ok(size) = get("font_size").parse::<f32>() {
+            app.markup.font_size = size.clamp(9.0, 32.0);
+        }
+        if let Some(p) = path {
+            match Editor::open_or_new(Some(p)) {
+                Ok((ed, is_new)) => {
+                    app.ed = ed;
+                    if is_new {
+                        app.say("New file");
+                    } else {
+                        app.remember_recent();
+                    }
+                }
+                Err(e) => app.say(format!("Open failed: {e}")),
+            }
+        }
+        app
+    }
+
+    fn say(&mut self, msg: impl Into<String>) {
+        self.notice = Some((msg.into(), f64::NAN)); // time stamped on next frame
+    }
+
+    fn notify(&mut self, n: &Notice) {
+        self.say(n.text());
+    }
+
+    fn remember_recent(&mut self) {
+        if let Some(p) = &self.ed.path {
+            self.recent.retain(|r| r != p);
+            self.recent.insert(0, p.clone());
+            self.recent.truncate(RECENT_MAX);
+        }
+    }
+
+    fn exec(&mut self, ctx: &egui::Context, cmd: EditCmd) {
+        let out = self.ed.exec(cmd, &mut self.markup);
+        if let Some(text) = out.clipboard {
+            ctx.copy_text(text);
+        }
+        if let Some(n) = &out.notice {
+            self.notify(n);
+        }
+        self.editor.follow_caret = true;
+        self.editor.want_focus = true;
+    }
+
+    // ------------------------------------------------------------ files
+
+    fn start_dir(&self) -> Option<PathBuf> {
+        self.ed
+            .path
+            .as_ref()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    }
+
+    fn dialog(&self) -> rfd::FileDialog {
+        let mut d = rfd::FileDialog::new()
+            .add_filter("Markdown", &["md", "markdown", "mdown", "txt"])
+            .add_filter("YAML", &["yaml", "yml"])
+            .add_filter("All files", &["*"]);
+        if let Some(dir) = self.start_dir() {
+            d = d.set_directory(dir);
+        }
+        d
+    }
+
+    /// Runs `p` now, or asks first when there are unsaved changes.
+    fn guard(&mut self, p: Pending) {
+        if self.ed.modified {
+            self.prompt = Some(p);
+        } else {
+            self.proceed(p);
+        }
+    }
+
+    fn proceed(&mut self, p: Pending) {
+        match p {
+            Pending::New => {
+                self.ed.new_doc();
+                self.editor.follow_caret = true;
+                self.say("New file");
+            }
+            Pending::Open(path) => {
+                let path = path.or_else(|| self.dialog().pick_file());
+                if let Some(path) = path {
+                    match self.ed.load(path) {
+                        Ok(()) => {
+                            self.remember_recent();
+                            self.editor.follow_caret = true;
+                            self.say(format!("Opened {}", self.ed.doc_name()));
+                        }
+                        Err(e) => self.say(format!("Open failed: {e}")),
+                    }
+                }
+            }
+            Pending::Exit => self.allow_close = true,
+        }
+        self.editor.want_focus = true;
+    }
+
+    /// Saves (asking for a name when untitled). True on success.
+    fn save(&mut self, save_as: bool) -> bool {
+        let path = match (&self.ed.path, save_as) {
+            (Some(p), false) => Some(p.clone()),
+            _ => self
+                .dialog()
+                .set_file_name(self.ed.doc_name().replace("Untitled", "untitled.md"))
+                .save_file(),
+        };
+        let Some(path) = path else {
+            return false;
+        };
+        match self.ed.save_to(path) {
+            Ok(()) => {
+                self.remember_recent();
+                self.say(format!("Saved {}", self.ed.doc_name()));
+                true
+            }
+            Err(e) => {
+                self.say(format!("Save failed: {e}"));
+                false
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ commands
+
+    fn command(&mut self, ctx: &egui::Context, cmd: Cmd) {
+        match cmd {
+            Cmd::New => self.guard(Pending::New),
+            Cmd::Open => self.guard(Pending::Open(None)),
+            Cmd::Save => {
+                self.save(false);
+            }
+            Cmd::SaveAs => {
+                self.save(true);
+            }
+            Cmd::LineEndings => self.exec(ctx, EditCmd::ToggleLineEndings),
+            Cmd::Exit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Cmd::Undo => self.exec(ctx, EditCmd::Undo),
+            Cmd::Redo => self.exec(ctx, EditCmd::Redo),
+            Cmd::Cut => self.exec(ctx, EditCmd::Cut),
+            Cmd::Copy => self.exec(ctx, EditCmd::Copy),
+            Cmd::Paste => {
+                let text = arboard::Clipboard::new().and_then(|mut c| c.get_text());
+                match text {
+                    Ok(t) => self.exec(ctx, EditCmd::Paste(t)),
+                    Err(_) => self.say("Clipboard is empty or unavailable"),
+                }
+            }
+            Cmd::SelectAll => self.exec(ctx, EditCmd::SelectAll),
+            Cmd::Theme => {
+                self.theme = if self.theme.dark { &LIGHT } else { &DARK };
+                ctx.set_visuals(self.theme.visuals());
+            }
+            Cmd::ZoomIn => self.markup.font_size = (self.markup.font_size + 1.0).min(32.0),
+            Cmd::ZoomOut => self.markup.font_size = (self.markup.font_size - 1.0).max(9.0),
+            Cmd::Inline(style) => self.exec(ctx, EditCmd::Inline(style)),
+            Cmd::Heading(level) => self.exec(ctx, EditCmd::Heading(level)),
+            Cmd::Rule => self.exec(ctx, EditCmd::InsertRule),
+            Cmd::Link => self.exec(ctx, EditCmd::InsertLink),
+            Cmd::CodeBlock => self.exec(ctx, EditCmd::InsertCodeBlock),
+            Cmd::Tree => self.exec(ctx, EditCmd::InsertTree),
+            Cmd::SelectionToTree => self.exec(ctx, EditCmd::SelectionToTree),
+            Cmd::About => self.about = true,
+        }
+    }
+
+    // ------------------------------------------------------------ chrome
+
+    fn item(&mut self, ui: &mut Ui, label: &str, cmd: Cmd) {
+        let ctx = ui.ctx().clone();
+        let button = egui::Button::new(label).shortcut_text(shortcut_text(&ctx, cmd));
+        if ui.add(button).clicked() {
+            self.command(&ctx, cmd);
+            ui.close();
+        }
+    }
+
+    fn menu_bar(&mut self, ui: &mut Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                self.item(ui, "New", Cmd::New);
+                self.item(ui, "Open…", Cmd::Open);
+                let recent = self.recent.clone();
+                ui.add_enabled_ui(!recent.is_empty(), |ui| {
+                    ui.menu_button("Open Recent", |ui| {
+                        for p in recent {
+                            if ui.button(p.display().to_string()).clicked() {
+                                self.guard(Pending::Open(Some(p)));
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                ui.separator();
+                self.item(ui, "Save", Cmd::Save);
+                self.item(ui, "Save As…", Cmd::SaveAs);
+                ui.separator();
+                let label = format!("Line Endings: {}", self.ed.line_ending_label());
+                self.item(ui, &label, Cmd::LineEndings);
+                ui.separator();
+                self.item(ui, "Exit", Cmd::Exit);
+            });
+            ui.menu_button("Edit", |ui| {
+                self.item(ui, "Undo", Cmd::Undo);
+                self.item(ui, "Redo", Cmd::Redo);
+                ui.separator();
+                self.item(ui, "Cut", Cmd::Cut);
+                self.item(ui, "Copy", Cmd::Copy);
+                self.item(ui, "Paste", Cmd::Paste);
+                ui.separator();
+                self.item(ui, "Select All", Cmd::SelectAll);
+            });
+            ui.menu_button("View", |ui| {
+                ui.add_enabled(false, egui::Button::new("Formatted View (coming next)"));
+                ui.separator();
+                let label = format!("Theme: {}", self.theme.name);
+                self.item(ui, &label, Cmd::Theme);
+                self.item(ui, "Zoom In", Cmd::ZoomIn);
+                self.item(ui, "Zoom Out", Cmd::ZoomOut);
+            });
+            ui.menu_button("Insert", |ui| {
+                self.item(ui, "Horizontal Rule", Cmd::Rule);
+                self.item(ui, "Link", Cmd::Link);
+                self.item(ui, "Code Block", Cmd::CodeBlock);
+                ui.separator();
+                self.item(ui, "Directory Tree Example", Cmd::Tree);
+                self.item(ui, "Selection to Tree", Cmd::SelectionToTree);
+            });
+            ui.menu_button("Format", |ui| {
+                self.item(ui, "Bold", Cmd::Inline(Inline::Bold));
+                self.item(ui, "Italic", Cmd::Inline(Inline::Italic));
+                self.item(ui, "Bold + Italic", Cmd::Inline(Inline::BoldItalic));
+                self.item(ui, "Strikethrough", Cmd::Inline(Inline::Strike));
+                self.item(ui, "Code", Cmd::Inline(Inline::Code));
+                ui.separator();
+                self.item(ui, "Heading 1", Cmd::Heading(1));
+                self.item(ui, "Heading 2", Cmd::Heading(2));
+                self.item(ui, "Heading 3", Cmd::Heading(3));
+                self.item(ui, "Normal Text", Cmd::Heading(0));
+            });
+            ui.menu_button("Help", |ui| {
+                self.item(ui, "About mdpad", Cmd::About);
+            });
+        });
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        ui.horizontal(|ui| {
+            let mut tool = |ui: &mut Ui, text: RichText, tip: &str, cmd: Cmd| {
+                if ui.button(text).on_hover_text(tip).clicked() {
+                    self.command(&ctx, cmd);
+                }
+            };
+            tool(ui, RichText::new("B").strong(), "Bold", Cmd::Inline(Inline::Bold));
+            tool(ui, RichText::new("I").italics(), "Italic", Cmd::Inline(Inline::Italic));
+            tool(ui, RichText::new("S").strikethrough(), "Strikethrough", Cmd::Inline(Inline::Strike));
+            tool(ui, RichText::new("</>").monospace(), "Code", Cmd::Inline(Inline::Code));
+            ui.separator();
+            tool(ui, RichText::new("H1"), "Heading 1", Cmd::Heading(1));
+            tool(ui, RichText::new("H2"), "Heading 2", Cmd::Heading(2));
+            tool(ui, RichText::new("H3"), "Heading 3", Cmd::Heading(3));
+            tool(ui, RichText::new("¶"), "Normal text", Cmd::Heading(0));
+            ui.separator();
+            tool(ui, RichText::new("🔗"), "Link", Cmd::Link);
+            tool(ui, RichText::new("—"), "Horizontal rule", Cmd::Rule);
+            tool(ui, RichText::new("{ }"), "Code block", Cmd::CodeBlock);
+        });
+    }
+
+    fn status_bar(&mut self, ui: &mut Ui, now: f64) {
+        ui.horizontal(|ui| {
+            let left = match &self.notice {
+                Some((text, t)) if now - t < NOTICE_SECS => text.clone(),
+                _ => self
+                    .ed
+                    .path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "Untitled".into()),
+            };
+            ui.label(RichText::new(left).color(self.theme.muted));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let buf = &self.ed.buffer;
+                let li = buf.line_of(self.ed.cursor);
+                let col = buf.line(li)[..self.ed.cursor - buf.line_start(li)]
+                    .chars()
+                    .count();
+                let view = if self.ed.is_yaml() { "YAML" } else { "MARKUP" };
+                let eol = self.ed.line_ending_label();
+                let ctx = ui.ctx().clone();
+                if ui
+                    .small_button(eol)
+                    .on_hover_text("Switch line endings (applied on save)")
+                    .clicked()
+                {
+                    self.command(&ctx, Cmd::LineEndings);
+                }
+                ui.label(RichText::new(view).color(self.theme.muted));
+                ui.label(
+                    RichText::new(format!("Ln {}, Col {}", li + 1, col + 1)).color(self.theme.muted),
+                );
+            });
+        });
+    }
+
+    fn prompt_ui(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.prompt.clone() else {
+            return;
+        };
+        let name = self.ed.doc_name();
+        let mut choice = None;
+        Modal::new(egui::Id::unique("mdpad-unsaved")).show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.heading("Unsaved changes");
+            ui.add_space(6.0);
+            ui.label(format!("Save the changes to {name}?"));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Save").clicked() {
+                    choice = Some(0);
+                }
+                if ui.button("Don't Save").clicked() {
+                    choice = Some(1);
+                }
+                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    choice = Some(2);
+                }
+            });
+        });
+        match choice {
+            Some(0) => {
+                if self.save(false) {
+                    self.prompt = None;
+                    self.proceed(pending.clone());
+                    if matches!(pending, Pending::Exit) {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                }
+            }
+            Some(1) => {
+                self.prompt = None;
+                self.proceed(pending.clone());
+                if matches!(pending, Pending::Exit) {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+            Some(_) => {
+                self.prompt = None;
+                self.editor.want_focus = true;
+            }
+            None => {}
+        }
+    }
+
+    fn about_ui(&mut self, ctx: &egui::Context) {
+        if !self.about {
+            return;
+        }
+        let r = Modal::new(egui::Id::unique("mdpad-about")).show(ctx, |ui| {
+            ui.set_width(320.0);
+            ui.heading(concat!("mdpad ", env!("CARGO_PKG_VERSION")));
+            ui.label("A light, fast WYSIWYG Markdown editor.");
+            ui.label("Sibling of mdperfect; same editing core.");
+            ui.add_space(8.0);
+            ui.button("OK").clicked()
+        });
+        if r.inner || r.should_close() {
+            self.about = false;
+        }
+    }
+}
+
+impl eframe::App for MdPad {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        if let Some((_, t)) = &mut self.notice
+            && t.is_nan()
+        {
+            *t = now;
+            ctx.request_repaint_after(Duration::from_secs_f64(NOTICE_SECS));
+        }
+
+        // window close with unsaved changes
+        if ctx.input(|i| i.viewport().close_requested()) && self.ed.modified && !self.allow_close {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.prompt = Some(Pending::Exit);
+        }
+
+        // files dropped on the window
+        if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
+            self.guard(Pending::Open(Some(path)));
+        }
+
+        // global shortcuts (taken before the editor sees the keys)
+        if self.prompt.is_none() && !self.about {
+            for (m, k, cmd) in SHORTCUTS {
+                if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(*m, *k))) {
+                    self.command(&ctx, *cmd);
+                }
+            }
+        }
+
+        Panel::top("mdpad-menu").show(ui, |ui| self.menu_bar(ui));
+        Panel::top("mdpad-toolbar")
+            .frame(Frame::side_top_panel(&ctx.global_style()).inner_margin(Margin::symmetric(8, 4)))
+            .show(ui, |ui| self.toolbar(ui));
+        Panel::bottom("mdpad-status").show(ui, |ui| self.status_bar(ui, now));
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(self.theme.desk))
+            .show(ui, |ui| {
+                let modal_open = self.prompt.is_some() || self.about;
+                if modal_open {
+                    self.editor.want_focus = false;
+                }
+                let out = widget::show(ui, &mut self.ed, &mut self.markup, self.theme, &mut self.editor);
+                for n in &out.notices {
+                    self.notify(n);
+                }
+            });
+
+        self.prompt_ui(&ctx);
+        self.about_ui(&ctx);
+
+        let title = format!(
+            "{}{} — mdpad",
+            if self.ed.modified { "● " } else { "" },
+            self.ed.doc_name()
+        );
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string("theme", self.theme.name.to_string());
+        storage.set_string("font_size", self.markup.font_size.to_string());
+        let recent: Vec<String> = self.recent.iter().map(|p| p.display().to_string()).collect();
+        storage.set_string("recent", recent.join("\n"));
+    }
+}

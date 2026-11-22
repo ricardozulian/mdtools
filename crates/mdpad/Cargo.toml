@@ -1,0 +1,29 @@
+[package]
+name = "mdpad"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "A light, fast WYSIWYG Markdown editor (GUI sibling of mdperfect)"
+publish = false
+
+[features]
+default = ["wgpu"]
+# wgpu renderer (DirectX 12 / Metal / Vulkan): the default. The OpenGL path
+# (glutin 0.32.3) hits undefined behaviour with some Windows GPU drivers
+# (ChoosePixelFormatARB reports more configs than the buffer holds).
+wgpu = ["eframe/wgpu"]
+# OpenGL renderer: smaller binary; use only where the GL driver is known good
+glow = ["eframe/glow"]
+
+[dependencies]
+mdcore = { path = "../mdcore" }
+eframe = { version = "=0.37.0", default-features = false, features = ["x11", "wayland", "persistence", "default_fonts"] }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+arboard = { workspace = true, features = ["windows-sys", "core-graphics"] }
+unicode-segmentation.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { workspace = true, features = ["wayland-data-control"] }
+
+[dev-dependencies]
+mdcore = { path = "../mdcore", features = ["testkit"] }
