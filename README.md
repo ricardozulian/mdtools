@@ -37,6 +37,27 @@ MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
  F10=Menu │ Ctrl+W=View │ ... │ MARKUP │ Ln 1, Col 1
 ```
 
+## mdpad, the graphical sibling
+
+This repository also holds **mdpad**, a windowed editor with the same two
+views and the same editing rules (both apps share the `mdcore` crate):
+
+- A clean page with real heading sizes, bold and italic faces, lists with
+  bullets and check boxes, quote bars, code boxes and table grids.
+- **Ctrl+W** switches between the formatted (WYSIWYG) view and the
+  syntax-colored Markdown source; both are editable.
+- Menus, a toolbar, Find/Replace, Insert Table, box characters, native file
+  dialogs, drag-and-drop, light and dark themes, zoom.
+- Built for large files: only the visible text is laid out, and edits
+  re-parse only the blocks around them (about 8 ms per keystroke on a
+  1 MB document).
+
+```sh
+cargo run --profile release-gui -p mdpad -- notes.md
+```
+
+See [BUILDING.md](BUILDING.md#mdpad-the-graphical-editor) for details.
+
 ## The one feature that matters
 
 **Two editable views of the same document**, toggled instantly with `Ctrl+W`:
@@ -106,7 +127,7 @@ Grab a binary from [Releases](../../releases) — there is nothing else to
 install. Or build from source:
 
 ```sh
-cargo build --release   # ~1 MB binary in target/release
+cargo build --release -p mdperfect   # ~1 MB binary in target/release
 ```
 
 Full from-scratch instructions (toolchain setup and system-wide install

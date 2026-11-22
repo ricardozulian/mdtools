@@ -1,4 +1,15 @@
-# Building and installing mdperfect from scratch
+# Building and installing mdperfect and mdpad from scratch
+
+This repository is a Cargo workspace with three crates:
+
+| Crate | What it is |
+|---|---|
+| `crates/mdperfect` | The terminal editor (this guide's main subject) |
+| `crates/mdpad` | The graphical editor; see [mdpad](#mdpad-the-graphical-editor) |
+| `crates/mdcore` | The shared editing core (a library, no binary) |
+
+Run the commands below from the repository root. `-p mdperfect` or
+`-p mdpad` picks the program to build.
 
 mdperfect is a single Rust binary with no runtime dependencies. Building it
 needs three things: the Rust toolchain (`rustup`), a platform C
@@ -49,7 +60,7 @@ rustup default stable-x86_64-pc-windows-gnu
 ```powershell
 git clone <repo-url> mdperfect
 cd mdperfect
-cargo build --release
+cargo build --release -p mdperfect
 ```
 
 The binary is `target\release\mdperfect.exe` (~1 MB).
@@ -59,7 +70,7 @@ The binary is `target\release\mdperfect.exe` (~1 MB).
 **Per-user (simplest — `%USERPROFILE%\.cargo\bin` is already on PATH):**
 
 ```powershell
-cargo install --path .
+cargo install --path crates/mdperfect
 ```
 
 **True system-wide (all users):** copy the exe to a shared directory and
@@ -95,7 +106,7 @@ source "$HOME/.cargo/env"
 ```sh
 git clone <repo-url> mdperfect
 cd mdperfect
-cargo build --release
+cargo build --release -p mdperfect
 ```
 
 The binary is `target/release/mdperfect`, built natively for your CPU
@@ -106,7 +117,7 @@ The binary is `target/release/mdperfect`, built natively for your CPU
 **Per-user:**
 
 ```sh
-cargo install --path .       # lands in ~/.cargo/bin, already on PATH
+cargo install --path crates/mdperfect       # lands in ~/.cargo/bin, already on PATH
 ```
 
 **System-wide:**
@@ -126,7 +137,7 @@ as Meta key"* so `Alt+letter` opens menus; otherwise use `F10`.
 
 ```sh
 rustup target add x86_64-apple-darwin      # or aarch64-apple-darwin
-cargo build --release --target x86_64-apple-darwin
+cargo build --release -p mdperfect --target x86_64-apple-darwin
 ```
 
 ---
@@ -159,7 +170,7 @@ pure-Rust protocol implementations.
 ```sh
 git clone <repo-url> mdperfect
 cd mdperfect
-cargo build --release
+cargo build --release -p mdperfect
 ```
 
 The binary is `target/release/mdperfect`.
@@ -169,7 +180,7 @@ The binary is `target/release/mdperfect`.
 ```sh
 sudo apt install -y musl-tools          # Debian/Ubuntu; musl on others
 rustup target add x86_64-unknown-linux-musl
-cargo build --release --target x86_64-unknown-linux-musl
+cargo build --release -p mdperfect --target x86_64-unknown-linux-musl
 # binary: target/x86_64-unknown-linux-musl/release/mdperfect
 ```
 
@@ -178,7 +189,7 @@ cargo build --release --target x86_64-unknown-linux-musl
 **Per-user:**
 
 ```sh
-cargo install --path .       # ~/.cargo/bin, already on PATH
+cargo install --path crates/mdperfect       # ~/.cargo/bin, already on PATH
 ```
 
 **System-wide:**
@@ -191,10 +202,38 @@ Run `mdperfect somefile.md` from anywhere.
 
 ---
 
+## mdpad (the graphical editor)
+
+mdpad needs the same toolchain as mdperfect. It has no extra build
+dependencies on any platform: the GPU, window and input libraries load at
+run time.
+
+```sh
+cargo build --profile release-gui -p mdpad
+# Windows: target\release-gui\mdpad.exe   others: target/release-gui/mdpad
+```
+
+Use the `release-gui` profile, not `--release`: it optimizes for speed
+(text layout) instead of size. Install it the same way as mdperfect, for
+example `cargo install --path crates/mdpad --profile release-gui`.
+
+mdpad draws with wgpu (DirectX 12 on Windows, Metal on macOS, Vulkan or
+OpenGL ES on Linux). The optional OpenGL renderer is smaller, but its
+window library (glutin 0.32.3) fails with some Windows GPU drivers:
+
+```sh
+cargo build --profile release-gui -p mdpad --no-default-features --features glow
+```
+
+On Linux, run mdpad in a desktop session with X11 or Wayland and working
+GPU drivers (Vulkan or OpenGL ES 3). File dialogs use the XDG desktop
+portal (`xdg-desktop-portal`), which desktop environments install by
+default.
+
 ## Updating and uninstalling
 
 Update: `git pull` in the repo, rebuild, and repeat the install step (both
-`cargo install --path .` and `install`/`Copy-Item` overwrite in place).
+`cargo install --path crates/mdperfect` and `install`/`Copy-Item` overwrite in place).
 
 Uninstall: delete the one binary —
 `~/.cargo/bin/mdperfect` / `/usr/local/bin/mdperfect` /
@@ -208,6 +247,6 @@ want a clean slate:
 ## Verifying a build
 
 ```sh
-cargo test                                   # 77 unit/integration tests
-cargo clippy --all-targets -- -D warnings    # lint gate used by CI
+cargo test --workspace                                   # all crates
+cargo clippy --workspace --all-targets -- -D warnings    # lint gate used by CI
 ```

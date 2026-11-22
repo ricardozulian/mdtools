@@ -1,0 +1,58 @@
+name: Release mdpad
+
+# mdpad versions separately from mdperfect: tag "mdpad-v0.1.0" etc.
+on:
+  push:
+    tags: ["mdpad-v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            bin: mdpad.exe
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            bin: mdpad
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            bin: mdpad
+          # glibc 2.35 baseline; GUI binaries cannot be fully static (GPU,
+          # X11/Wayland and input libraries load at run time)
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            bin: mdpad
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: mdpad-${{ matrix.target }}
+      - name: Build
+        run: cargo build --profile release-gui -p mdpad --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          cd target/${{ matrix.target }}/release-gui
+          if [[ "${{ matrix.bin }}" == *.exe ]]; then
+            7z a ../../../mdpad-${{ matrix.target }}.zip ${{ matrix.bin }}
+          else
+            tar czf ../../../mdpad-${{ matrix.target }}.tar.gz ${{ matrix.bin }}
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            mdpad-*.zip
+            mdpad-*.tar.gz
