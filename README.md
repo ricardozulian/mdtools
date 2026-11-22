@@ -48,6 +48,8 @@ views and the same editing rules (both apps share the `mdcore` crate):
   syntax-colored Markdown source; both are editable.
 - Menus, a toolbar, Find/Replace, Insert Table, box characters, native file
   dialogs, drag-and-drop, light and dark themes, zoom.
+- Crash recovery: unsaved changes are snapshotted every 30 seconds and
+  offered back if mdpad closes unexpectedly.
 - Built for large files: only the visible text is laid out, and edits
   re-parse only the blocks around them (about 8 ms per keystroke on a
   1 MB document).

@@ -11,6 +11,7 @@ use eframe::egui::{
 use mdcore::editor::{EditCmd, Editor, Inline, Notice, ViewMode};
 
 use crate::dialogs::{BoxPalette, FindPanel, TableDialog};
+use crate::recovery::{Recovery, Snapshot};
 use crate::formatted::FormattedView;
 use crate::markup::MarkupView;
 use crate::page::PageView;
@@ -120,6 +121,9 @@ pub struct MdPad {
     find: FindPanel,
     table: TableDialog,
     boxes: BoxPalette,
+    recovery: Recovery,
+    /// Unsaved work from crashed sessions, offered one at a time.
+    orphans: Vec<Snapshot>,
 }
 
 impl MdPad {
@@ -151,7 +155,10 @@ impl MdPad {
             find: FindPanel::default(),
             table: TableDialog::default(),
             boxes: BoxPalette::default(),
+            recovery: Recovery::new(eframe::storage_dir("mdpad").map(|d| d.join("recovery"))),
+            orphans: Vec::new(),
         };
+        app.orphans = app.recovery.find_orphans();
         if let Ok(size) = get("font_size").parse::<f32>() {
             app.font_size = size.clamp(9.0, 32.0);
         }
@@ -257,7 +264,11 @@ impl MdPad {
                     }
                 }
             }
-            Pending::Exit => self.allow_close = true,
+            Pending::Exit => {
+                // saved or deliberately discarded: nothing to recover
+                self.recovery.discard();
+                self.allow_close = true;
+            }
         }
         self.editor.want_focus = true;
     }
@@ -560,6 +571,59 @@ impl MdPad {
         }
     }
 
+    fn recovery_ui(&mut self, ctx: &egui::Context) {
+        let Some(snap) = self.orphans.first().cloned() else {
+            return;
+        };
+        let total = self.orphans.len();
+        let mut choice = None;
+        Modal::new(egui::Id::unique("mdpad-recovery")).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading("Recover unsaved work?");
+            ui.add_space(6.0);
+            ui.label(format!(
+                "mdpad closed unexpectedly. Unsaved changes to {} from {} were kept.",
+                snap.name(),
+                snap.age()
+            ));
+            if let Some(p) = &snap.path {
+                ui.label(RichText::new(p.display().to_string()).small().color(self.theme.muted));
+            }
+            if total > 1 {
+                ui.label(RichText::new(format!("1 of {total}")).small());
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Restore").clicked() {
+                    choice = Some(true);
+                }
+                if ui.button("Discard").clicked() {
+                    choice = Some(false);
+                }
+            });
+        });
+        match choice {
+            Some(true) => {
+                let view = self.ed.view;
+                self.ed = Editor::from_recovered(&snap.text, snap.path.clone(), snap.crlf);
+                if !self.ed.is_yaml() {
+                    self.ed.view = view;
+                }
+                self.recovery.remove(&snap);
+                self.orphans.remove(0);
+                self.editor.follow_caret = true;
+                self.editor.want_focus = true;
+                self.say(format!("Recovered {} — save to keep it", snap.name()));
+            }
+            Some(false) => {
+                self.recovery.remove(&snap);
+                self.orphans.remove(0);
+                self.editor.want_focus = true;
+            }
+            None => {}
+        }
+    }
+
     fn about_ui(&mut self, ctx: &egui::Context) {
         if !self.about {
             return;
@@ -589,6 +653,11 @@ impl eframe::App for MdPad {
             ctx.request_repaint_after(Duration::from_secs_f64(NOTICE_SECS));
         }
 
+        // crash-recovery snapshot of unsaved work
+        if let Some(wait) = self.recovery.tick(&self.ed, now) {
+            ctx.request_repaint_after(Duration::from_secs_f64(wait));
+        }
+
         // window close with unsaved changes
         if ctx.input(|i| i.viewport().close_requested()) && self.ed.modified && !self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -601,7 +670,7 @@ impl eframe::App for MdPad {
         }
 
         // global shortcuts (taken before the editor sees the keys)
-        if self.prompt.is_none() && !self.about && !self.table.open {
+        if self.prompt.is_none() && !self.about && !self.table.open && self.orphans.is_empty() {
             // a focused text field (the Find box) keeps its own edit keys
             let other_field = ctx.memory(|m| {
                 m.focused()
@@ -625,7 +694,10 @@ impl eframe::App for MdPad {
         CentralPanel::default()
             .frame(Frame::NONE.fill(self.theme.desk))
             .show(ui, |ui| {
-                let modal_open = self.prompt.is_some() || self.about || self.table.open;
+                let modal_open = self.prompt.is_some()
+                    || self.about
+                    || self.table.open
+                    || !self.orphans.is_empty();
                 if modal_open {
                     self.editor.want_focus = false;
                 }
@@ -639,6 +711,7 @@ impl eframe::App for MdPad {
                 }
             });
 
+        self.recovery_ui(&ctx);
         self.prompt_ui(&ctx);
         self.about_ui(&ctx);
         // find panel keeps the keyboard so Enter can repeat the search

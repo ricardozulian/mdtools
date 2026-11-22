@@ -12,6 +12,7 @@ mod fonts;
 mod formatted;
 mod markup;
 mod page;
+mod recovery;
 mod theme;
 mod widget;
 

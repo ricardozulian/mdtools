@@ -317,6 +317,16 @@ impl Editor {
         }
     }
 
+    /// A document restored from a crash snapshot: it keeps its original
+    /// path and line endings and starts as modified (not yet saved).
+    pub fn from_recovered(text: &str, path: Option<PathBuf>, crlf: bool) -> Self {
+        let mut ed = Self::from_text(text);
+        ed.path = path;
+        ed.crlf = crlf;
+        ed.modified = true;
+        ed
+    }
+
     /// Opens `path`, or starts a new document there when it does not exist.
     /// Returns the editor and `true` when the file did not exist yet.
     pub fn open_or_new(path: Option<PathBuf>) -> io::Result<(Self, bool)> {
