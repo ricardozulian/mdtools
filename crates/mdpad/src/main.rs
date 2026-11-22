@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod dialogs;
 mod fonts;
 mod formatted;
 mod markup;

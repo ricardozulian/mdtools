@@ -19,6 +19,8 @@ const PAGE_MARGIN_X: f32 = 48.0;
 const PAGE_MARGIN_Y: f32 = 36.0;
 const DESK_GUTTER: f32 = 24.0;
 const CARET_BLINK: f64 = 0.53;
+/// Id source of the editor widget (for focus checks elsewhere).
+pub const EDITOR_ID: &str = "mdpad-editor";
 
 /// Widget state that lives across frames.
 pub struct EditorState {
@@ -110,7 +112,7 @@ pub fn show(
     state: &mut EditorState,
 ) -> WidgetOutput {
     let mut out = WidgetOutput::default();
-    let id = Id::unique("mdpad-editor");
+    let id = Id::unique(EDITOR_ID);
     let ctx = ui.ctx().clone();
     let now = ctx.input(|i| i.time);
 

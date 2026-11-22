@@ -10,6 +10,7 @@ use eframe::egui::{
 };
 use mdcore::editor::{EditCmd, Editor, Inline, Notice, ViewMode};
 
+use crate::dialogs::{BoxPalette, FindPanel, TableDialog};
 use crate::formatted::FormattedView;
 use crate::markup::MarkupView;
 use crate::page::PageView;
@@ -47,6 +48,11 @@ enum Cmd {
     CodeBlock,
     Tree,
     SelectionToTree,
+    InsertTable,
+    BoxChars,
+    Find,
+    Replace,
+    FindNext,
     About,
 }
 
@@ -71,6 +77,10 @@ const SHORTCUTS: &[(Modifiers, Key, Cmd)] = &[
     (Modifiers::COMMAND, Key::Num3, Cmd::Heading(3)),
     (Modifiers::COMMAND, Key::Num0, Cmd::Heading(0)),
     (Modifiers::CTRL, Key::W, Cmd::ToggleView),
+    (Modifiers::COMMAND, Key::F, Cmd::Find),
+    (Modifiers::COMMAND, Key::H, Cmd::Replace),
+    (Modifiers::NONE, Key::F3, Cmd::FindNext),
+    (Modifiers::COMMAND, Key::L, Cmd::FindNext),
     (Modifiers::COMMAND, Key::Plus, Cmd::ZoomIn),
     (Modifiers::COMMAND, Key::Equals, Cmd::ZoomIn),
     (Modifiers::COMMAND, Key::Minus, Cmd::ZoomOut),
@@ -107,6 +117,9 @@ pub struct MdPad {
     title: String,
     recent: Vec<PathBuf>,
     about: bool,
+    find: FindPanel,
+    table: TableDialog,
+    boxes: BoxPalette,
 }
 
 impl MdPad {
@@ -135,6 +148,9 @@ impl MdPad {
             title: String::new(),
             recent,
             about: false,
+            find: FindPanel::default(),
+            table: TableDialog::default(),
+            boxes: BoxPalette::default(),
         };
         if let Ok(size) = get("font_size").parse::<f32>() {
             app.font_size = size.clamp(9.0, 32.0);
@@ -172,6 +188,11 @@ impl MdPad {
     }
 
     fn exec(&mut self, ctx: &egui::Context, cmd: EditCmd) {
+        self.run(ctx, cmd, true);
+    }
+
+    /// Runs an editor command against the active view; ocus_editor`n    /// gives the keyboard back to the page afterwards.
+    fn run(&mut self, ctx: &egui::Context, cmd: EditCmd, focus_editor: bool) -> Option<Notice> {
         let out = match self.ed.view {
             ViewMode::Markup => self.ed.exec(cmd, &mut self.markup),
             ViewMode::Formatted => self.ed.exec(cmd, &mut self.formatted),
@@ -183,7 +204,8 @@ impl MdPad {
             self.notify(n);
         }
         self.editor.follow_caret = true;
-        self.editor.want_focus = true;
+        self.editor.want_focus = focus_editor;
+        out.notice
     }
 
     // ------------------------------------------------------------ files
@@ -305,6 +327,29 @@ impl MdPad {
             Cmd::CodeBlock => self.exec(ctx, EditCmd::InsertCodeBlock),
             Cmd::Tree => self.exec(ctx, EditCmd::InsertTree),
             Cmd::SelectionToTree => self.exec(ctx, EditCmd::SelectionToTree),
+            Cmd::InsertTable => {
+                let res = match self.ed.view {
+                    ViewMode::Markup => self.ed.check_editable(&mut self.markup),
+                    ViewMode::Formatted => self.ed.check_editable(&mut self.formatted),
+                };
+                match res {
+                    Ok(()) => self.table.open = true,
+                    Err(n) => self.notify(&n),
+                }
+            }
+            Cmd::BoxChars => self.boxes.open = !self.boxes.open,
+            Cmd::Find | Cmd::Replace => {
+                let seed = self.ed.find_seed();
+                self.find.show_with(cmd == Cmd::Replace, seed);
+                self.editor.want_focus = false;
+            }
+            Cmd::FindNext => {
+                if self.run(ctx, EditCmd::FindNext, !self.find.open) == Some(Notice::NoSearch) {
+                    self.notice = None;
+                    let seed = self.ed.find_seed();
+                    self.find.show_with(false, seed);
+                }
+            }
             Cmd::About => self.about = true,
         }
     }
@@ -354,6 +399,10 @@ impl MdPad {
                 self.item(ui, "Paste", Cmd::Paste);
                 ui.separator();
                 self.item(ui, "Select All", Cmd::SelectAll);
+                ui.separator();
+                self.item(ui, "Find…", Cmd::Find);
+                self.item(ui, "Replace…", Cmd::Replace);
+                self.item(ui, "Find Next", Cmd::FindNext);
             });
             ui.menu_button("View", |ui| {
                 let label = match self.ed.view {
@@ -368,10 +417,12 @@ impl MdPad {
                 self.item(ui, "Zoom Out", Cmd::ZoomOut);
             });
             ui.menu_button("Insert", |ui| {
+                self.item(ui, "Table…", Cmd::InsertTable);
                 self.item(ui, "Horizontal Rule", Cmd::Rule);
                 self.item(ui, "Link", Cmd::Link);
                 self.item(ui, "Code Block", Cmd::CodeBlock);
                 ui.separator();
+                self.item(ui, "Box Characters…", Cmd::BoxChars);
                 self.item(ui, "Directory Tree Example", Cmd::Tree);
                 self.item(ui, "Selection to Tree", Cmd::SelectionToTree);
             });
@@ -412,8 +463,11 @@ impl MdPad {
             tool(ui, RichText::new("¶"), "Normal text", Cmd::Heading(0));
             ui.separator();
             tool(ui, RichText::new("🔗"), "Link", Cmd::Link);
+            tool(ui, RichText::new("▦"), "Table", Cmd::InsertTable);
             tool(ui, RichText::new("—"), "Horizontal rule", Cmd::Rule);
             tool(ui, RichText::new("{ }"), "Code block", Cmd::CodeBlock);
+            ui.separator();
+            tool(ui, RichText::new("👁"), "Formatted / Markup view (Ctrl+W)", Cmd::ToggleView);
         });
     }
 
@@ -547,8 +601,16 @@ impl eframe::App for MdPad {
         }
 
         // global shortcuts (taken before the editor sees the keys)
-        if self.prompt.is_none() && !self.about {
+        if self.prompt.is_none() && !self.about && !self.table.open {
+            // a focused text field (the Find box) keeps its own edit keys
+            let other_field = ctx.memory(|m| {
+                m.focused()
+                    .is_some_and(|id| id != egui::Id::unique(crate::widget::EDITOR_ID))
+            });
             for (m, k, cmd) in SHORTCUTS {
+                if other_field && matches!(cmd, Cmd::Undo | Cmd::Redo | Cmd::SelectAll) {
+                    continue;
+                }
                 if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(*m, *k))) {
                     self.command(&ctx, *cmd);
                 }
@@ -563,7 +625,7 @@ impl eframe::App for MdPad {
         CentralPanel::default()
             .frame(Frame::NONE.fill(self.theme.desk))
             .show(ui, |ui| {
-                let modal_open = self.prompt.is_some() || self.about;
+                let modal_open = self.prompt.is_some() || self.about || self.table.open;
                 if modal_open {
                     self.editor.want_focus = false;
                 }
@@ -579,6 +641,16 @@ impl eframe::App for MdPad {
 
         self.prompt_ui(&ctx);
         self.about_ui(&ctx);
+        // find panel keeps the keyboard so Enter can repeat the search
+        if let Some(cmd) = self.find.ui(&ctx) {
+            self.run(&ctx, cmd, false);
+        }
+        if let Some(cmd) = self.table.ui(&ctx) {
+            self.exec(&ctx, cmd);
+        }
+        if let Some(cmd) = self.boxes.ui(&ctx) {
+            self.exec(&ctx, cmd);
+        }
 
         let title = format!(
             "{}{} — mdpad",
