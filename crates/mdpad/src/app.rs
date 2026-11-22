@@ -11,7 +11,7 @@ use eframe::egui::{
 use mdcore::editor::{EditCmd, Editor, Inline, Notice, ViewMode};
 
 use crate::dialogs::{BoxPalette, FindPanel, TableDialog};
-use crate::recovery::{Recovery, Snapshot};
+use mdcore::recovery::{Recovery, Snapshot};
 use crate::formatted::FormattedView;
 use crate::markup::MarkupView;
 use crate::page::PageView;

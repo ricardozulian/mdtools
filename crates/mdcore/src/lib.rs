@@ -17,6 +17,8 @@ pub mod geometry;
 pub mod history;
 /// Markdown parsing, highlighting, cell layout and YAML support.
 pub mod md;
+/// Crash recovery: periodic snapshots of unsaved work.
+pub mod recovery;
 /// Geometry conformance suite for the editing rules (feature `testkit`).
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;

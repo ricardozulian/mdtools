@@ -1,17 +1,18 @@
 //! Crash recovery: periodic snapshots of unsaved work.
 //!
-//! While the document has unsaved changes, mdpad writes a snapshot at most
-//! every [`INTERVAL`] seconds into `<storage dir>/recovery/`. A clean save,
-//! a new or opened document, or a normal exit removes it. Every running
-//! mdpad holds an OS lock on its own `<id>.lock` file, so at start-up a
-//! snapshot whose lock nobody holds belongs to a session that crashed (or
-//! was killed) — and another open mdpad window is never mistaken for one.
+//! While the document has unsaved changes, the editor writes a snapshot at
+//! most every [`INTERVAL`] seconds into its recovery folder (mdpad and
+//! mdperfect each use their own). A clean save, a new or opened document,
+//! or a normal exit removes it. Every running editor holds an OS lock on its
+//! own `<id>.lock` file, so at start-up a snapshot whose lock nobody holds
+//! belongs to a session that crashed (or was killed) — and another open
+//! window is never mistaken for one.
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mdcore::editor::Editor;
+use crate::editor::Editor;
 
 /// Seconds between snapshots while there are unsaved changes.
 pub const INTERVAL: f64 = 30.0;
@@ -230,6 +231,19 @@ impl Recovery {
         }
     }
 
+    /// Writes a snapshot right now, ignoring the interval (the terminal is
+    /// closing, the program is about to stop after a panic). Keeps the
+    /// files when it returns, because the session will not clean up.
+    pub fn snapshot_now(&mut self, ed: &Editor) -> bool {
+        if self.dir.is_none() || !ed.modified {
+            return false;
+        }
+        if ed.buffer.version() != self.last_version || !self.written {
+            self.write(ed);
+        }
+        self.written
+    }
+
     /// Removes this session's snapshot (normal exit, or the user chose to
     /// throw the changes away).
     pub fn discard(&mut self) {
@@ -262,8 +276,8 @@ impl Drop for Recovery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mdcore::editor::{EditCmd, Editor};
-    use mdcore::geometry::cells::CellMarkup;
+    use crate::editor::{EditCmd, Editor};
+    use crate::geometry::cells::CellMarkup;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
@@ -329,6 +343,24 @@ mod tests {
         assert!(!md.exists());
         drop(r);
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "lock file left behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn emergency_snapshot_ignores_the_interval() {
+        let dir = temp_dir("emergency");
+        let mut ed = dirty_editor();
+        let mut r = Recovery::new(Some(dir.clone()));
+        r.tick(&ed, 0.0);
+        ed.exec(EditCmd::Insert("?".into()), &mut CellMarkup::default());
+        assert!(r.tick(&ed, 5.0).is_some(), "periodic snapshot not due yet");
+        assert!(r.snapshot_now(&ed));
+        let md = dir.join(format!("{}.md", r.id));
+        assert_eq!(fs::read_to_string(&md).unwrap(), "hello world?");
+        // a clean document has nothing to save
+        ed.modified = false;
+        assert!(!r.snapshot_now(&ed));
+        r.crash();
         let _ = fs::remove_dir_all(&dir);
     }
 
