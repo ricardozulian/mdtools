@@ -7,7 +7,8 @@ use eframe::egui::{
     self, CornerRadius, Event, EventFilter, Id, ImeEvent, Key, Modifiers, Rect, ScrollArea, Sense,
     Stroke, Ui, Vec2, pos2, vec2,
 };
-use mdcore::editor::{EditCmd, Editor, Motion, Notice};
+use mdcore::editor::{Clip, EditCmd, Editor, Motion, Notice, ViewMode};
+use mdcore::md::parse::BlockKind;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::page::PageView;
@@ -50,6 +51,10 @@ impl Default for EditorState {
 pub struct WidgetOutput {
     /// Notices from editor commands, for the status bar.
     pub notices: Vec<Notice>,
+    /// Copies for the system clipboard (the app owns the clipboard).
+    pub clips: Vec<Clip>,
+    /// True when the code-block Copy button made a copy.
+    pub copied_block: bool,
     /// True when the buffer changed.
     pub edited: bool,
 }
@@ -165,8 +170,8 @@ pub fn show(
             };
             if let Some(cmd) = cmd {
                 let res = ed.exec(cmd, &mut *view);
-                if let Some(text) = res.clipboard {
-                    ctx.copy_text(text);
+                if let Some(clip) = res.clipboard {
+                    out.clips.push(clip);
                 }
                 if let Some(n) = res.notice {
                     out.notices.push(n);
@@ -250,6 +255,42 @@ pub fn show(
                 }
                 view.paint_item(&ed.buffer, i, &painter, text_origin, sel.as_ref());
                 i += 1;
+            }
+
+            // ------------------------------------------------ Copy button on code blocks
+            if ed.view == ViewMode::Formatted
+                && let Some(p) = ctx.pointer_hover_pos()
+                && page_rect.contains(p)
+            {
+                let off = view.offset_at_point(&ed.buffer, p - text_origin);
+                let blocks = ed.blocks();
+                let hovered = blocks.iter().find(|b| {
+                    b.kind == BlockKind::CodeBlock && b.range.start <= off && off <= b.range.end
+                });
+                if let Some(b) = hovered {
+                    let content = b.spans.first().map_or(b.range.start, |s| s.range.start);
+                    let top = view.caret_rect(&ed.buffer, content).min.y;
+                    let size = vec2(52.0, row_h.min(22.0));
+                    let rect = Rect::from_min_size(to_screen(vec2(text_w - size.x, top)), size);
+                    let button = egui::Button::new(egui::RichText::new("Copy").small());
+                    if ui
+                        .put(rect, button)
+                        .on_hover_text("Copy the code without fences (Ctrl+E)")
+                        .clicked()
+                    {
+                        // copy that block; the caret and selection stay
+                        let (cursor, anchor) = (ed.cursor, ed.anchor);
+                        ed.cursor = content;
+                        ed.anchor = None;
+                        let res = ed.exec(EditCmd::CopyCodeBlock, &mut *view);
+                        ed.cursor = cursor;
+                        ed.anchor = anchor;
+                        if let Some(clip) = res.clipboard {
+                            out.clips.push(clip);
+                            out.copied_block = true;
+                        }
+                    }
+                }
             }
 
             // ------------------------------------------------ caret, IME, follow

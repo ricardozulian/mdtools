@@ -9,7 +9,7 @@ use crate::md::parse::{Block, BlockKind};
 
 impl Editor {
     /// Last block whose range contains `off` (inclusive end).
-    fn block_containing(&self, off: usize) -> Option<&Block> {
+    pub(super) fn block_containing(&self, off: usize) -> Option<&Block> {
         self.cur
             .iter()
             .rev()

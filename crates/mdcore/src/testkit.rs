@@ -312,7 +312,7 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
         c.ed.cursor = src.len() - 1;
         let out = c.run(EditCmd::Copy);
         assert_eq!(
-            out.clipboard.as_deref(),
+            out.clipboard.as_ref().map(|c| c.plain.as_str()),
             Some("• some bold text"),
             "[{}]",
             c.name

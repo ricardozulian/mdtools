@@ -7,7 +7,7 @@ use crossterm::event::{
 /// Logical caret motions, shared with the editing core.
 pub use mdcore::editor::Motion;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 /// Semantic input consumed by the editor state machine.
 pub enum Action {
     /// Ignore an event that has no editor meaning.
@@ -41,6 +41,11 @@ pub enum Action {
     Copy,
     /// Paste clipboard text.
     Paste,
+    /// Text the terminal pasted (bracketed paste: Ctrl+Shift+V, a right
+    /// click, or a paste over SSH).
+    PasteText(String),
+    /// Copy the code block at the caret.
+    CopyBlock,
     /// Open the menu bar; `None` means F10 and `Some` carries an Alt hotkey.
     Menu(Option<char>),
     /// Switch between markup and formatted views.
@@ -89,6 +94,7 @@ pub fn translate(ev: &Event) -> Action {
         Event::Resize(w, h) => Action::Resize(*w, *h),
         Event::Key(k) if k.kind != KeyEventKind::Release => translate_key(k),
         Event::Mouse(m) => translate_mouse(m),
+        Event::Paste(text) => Action::PasteText(text.clone()),
         _ => Action::None,
     }
 }
@@ -152,6 +158,7 @@ fn translate_key(k: &KeyEvent) -> Action {
             'a' => Action::SelectAll,
             'x' => Action::Cut,
             'c' => Action::Copy,
+            'e' => Action::CopyBlock,
             'v' => Action::Paste,
             's' => Action::Save,
             'q' => Action::Quit,
@@ -165,5 +172,22 @@ fn translate_key(k: &KeyEvent) -> Action {
         },
         KeyCode::Char(c) => Action::Insert(c),
         _ => Action::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_terminal_paste_is_one_action() {
+        let ev = Event::Paste("ls -la\ncd /tmp".into());
+        assert_eq!(translate(&ev), Action::PasteText("ls -la\ncd /tmp".into()));
+    }
+
+    #[test]
+    fn ctrl_e_copies_the_code_block() {
+        let ev = Event::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
+        assert_eq!(translate(&ev), Action::CopyBlock);
     }
 }

@@ -8,7 +8,7 @@ use eframe::egui::{
     self, Align, CentralPanel, Frame, Key, KeyboardShortcut, Layout, Margin, Modal, Modifiers,
     Panel, RichText, Ui, ViewportCommand,
 };
-use mdcore::editor::{EditCmd, Editor, Inline, Notice, ViewMode};
+use mdcore::editor::{Clip, EditCmd, Editor, Inline, Notice, ViewMode};
 
 use crate::dialogs::{BoxPalette, FindPanel, TableDialog};
 use mdcore::recovery::{Recovery, Snapshot};
@@ -36,6 +36,7 @@ enum Cmd {
     Redo,
     Cut,
     Copy,
+    CopyBlock,
     Paste,
     SelectAll,
     Theme,
@@ -70,6 +71,7 @@ const SHORTCUTS: &[(Modifiers, Key, Cmd)] = &[
     (Modifiers::COMMAND, Key::Z, Cmd::Undo),
     (Modifiers::COMMAND, Key::Y, Cmd::Redo),
     (Modifiers::COMMAND, Key::A, Cmd::SelectAll),
+    (Modifiers::COMMAND, Key::E, Cmd::CopyBlock),
     (Modifiers::COMMAND, Key::B, Cmd::Inline(Inline::Bold)),
     (Modifiers::COMMAND, Key::I, Cmd::Inline(Inline::Italic)),
     (Modifiers::COMMAND, Key::K, Cmd::Link),
@@ -124,6 +126,9 @@ pub struct MdPad {
     recovery: Recovery,
     /// Unsaved work from crashed sessions, offered one at a time.
     orphans: Vec<Snapshot>,
+    /// The native clipboard, for copies with HTML. Kept open: on X11 the
+    /// copied data goes away with the last clipboard object.
+    clipboard: Option<arboard::Clipboard>,
 }
 
 impl MdPad {
@@ -157,6 +162,7 @@ impl MdPad {
             boxes: BoxPalette::default(),
             recovery: Recovery::new(eframe::storage_dir("mdpad").map(|d| d.join("recovery"))),
             orphans: Vec::new(),
+            clipboard: None,
         };
         app.orphans = app.recovery.find_orphans();
         if let Ok(size) = get("font_size").parse::<f32>() {
@@ -198,14 +204,35 @@ impl MdPad {
         self.run(ctx, cmd, true);
     }
 
-    /// Runs an editor command against the active view; ocus_editor`n    /// gives the keyboard back to the page afterwards.
+    fn native_clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            self.clipboard = arboard::Clipboard::new().ok();
+        }
+        self.clipboard.as_mut()
+    }
+
+    /// Puts a copy on the system clipboard: plain text for terminals and
+    /// plain editors, plus HTML for rich-text apps.
+    fn put_clip(&mut self, ctx: &egui::Context, clip: &Clip) {
+        let done = match (self.native_clipboard(), &clip.html) {
+            (Some(c), Some(html)) => c.set_html(html.as_str(), Some(clip.plain.as_str())).is_ok(),
+            (Some(c), None) => c.set_text(clip.plain.as_str()).is_ok(),
+            (None, _) => false,
+        };
+        if !done {
+            ctx.copy_text(clip.plain.clone());
+        }
+    }
+
+    /// Runs an editor command against the active view; `focus_editor`
+    /// gives the keyboard back to the page afterwards.
     fn run(&mut self, ctx: &egui::Context, cmd: EditCmd, focus_editor: bool) -> Option<Notice> {
         let out = match self.ed.view {
             ViewMode::Markup => self.ed.exec(cmd, &mut self.markup),
             ViewMode::Formatted => self.ed.exec(cmd, &mut self.formatted),
         };
-        if let Some(text) = out.clipboard {
-            ctx.copy_text(text);
+        if let Some(clip) = &out.clipboard {
+            self.put_clip(ctx, clip);
         }
         if let Some(n) = &out.notice {
             self.notify(n);
@@ -316,11 +343,16 @@ impl MdPad {
             Cmd::Redo => self.exec(ctx, EditCmd::Redo),
             Cmd::Cut => self.exec(ctx, EditCmd::Cut),
             Cmd::Copy => self.exec(ctx, EditCmd::Copy),
+            Cmd::CopyBlock => {
+                if self.run(ctx, EditCmd::CopyCodeBlock, true).is_none() {
+                    self.say("Code block copied");
+                }
+            }
             Cmd::Paste => {
-                let text = arboard::Clipboard::new().and_then(|mut c| c.get_text());
+                let text = self.native_clipboard().and_then(|c| c.get_text().ok());
                 match text {
-                    Ok(t) => self.exec(ctx, EditCmd::Paste(t)),
-                    Err(_) => self.say("Clipboard is empty or unavailable"),
+                    Some(t) => self.exec(ctx, EditCmd::Paste(t)),
+                    None => self.say("Clipboard is empty or unavailable"),
                 }
             }
             Cmd::SelectAll => self.exec(ctx, EditCmd::SelectAll),
@@ -407,6 +439,7 @@ impl MdPad {
                 ui.separator();
                 self.item(ui, "Cut", Cmd::Cut);
                 self.item(ui, "Copy", Cmd::Copy);
+                self.item(ui, "Copy Code Block", Cmd::CopyBlock);
                 self.item(ui, "Paste", Cmd::Paste);
                 ui.separator();
                 self.item(ui, "Select All", Cmd::SelectAll);
@@ -708,6 +741,12 @@ impl eframe::App for MdPad {
                 let out = widget::show(ui, &mut self.ed, view, self.theme, size, &mut self.editor);
                 for n in &out.notices {
                     self.notify(n);
+                }
+                for clip in &out.clips {
+                    self.put_clip(ui.ctx(), clip);
+                }
+                if out.copied_block {
+                    self.say("Code block copied");
                 }
             });
 

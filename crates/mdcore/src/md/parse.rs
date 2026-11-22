@@ -169,7 +169,8 @@ pub fn front_matter(src: &str) -> Option<(Range<usize>, Range<usize>)> {
 
 /// The literal list marker ("- ", "12. ") at a source offset.
 fn item_marker(src: &str, start: usize) -> String {
-    let s = &src[start..];
+    // an indented top-level item's range starts at its indentation
+    let s = src[start..].trim_start_matches([' ', '\t']);
     let end = s
         .char_indices()
         .find(|(i, c)| c.is_whitespace() || *i > 8)

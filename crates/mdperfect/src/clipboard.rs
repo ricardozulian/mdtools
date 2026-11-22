@@ -1,9 +1,12 @@
-//! System clipboard only — the editor never keeps its own clipboard ring.
+//! System clipboard only — the editor keeps no clipboard ring. (It keeps
+//! its last copy only to recognize it on paste and insert its Markdown.)
 //! `arboard` talks to the OS; over SSH (or when arboard can't initialize)
 //! we fall back to the OSC 52 escape sequence, which asks the *local*
 //! terminal emulator to set the local clipboard.
 
 use std::io::Write;
+
+use mdcore::editor::Clip;
 
 enum Backend {
     Arboard(Box<arboard::Clipboard>),
@@ -44,10 +47,18 @@ impl Clipboard {
         }
     }
 
+    /// Puts a copy on the clipboard: its plain text, plus its HTML where
+    /// the native clipboard takes rich text (a terminal pastes the plain
+    /// text, a word processor the HTML). OSC 52 carries plain text only.
     /// Returns a human-readable error on failure.
-    pub fn set(&mut self, text: &str) -> Result<(), String> {
+    pub fn set(&mut self, clip: &Clip) -> Result<(), String> {
+        let text = clip.plain.as_str();
         match &mut self.backend {
-            Backend::Arboard(c) => c.set_text(text.to_string()).map_err(|e| e.to_string()),
+            Backend::Arboard(c) => match &clip.html {
+                Some(html) => c.set_html(html.as_str(), Some(text)),
+                None => c.set_text(text),
+            }
+            .map_err(|e| e.to_string()),
             Backend::Osc52 => {
                 let mut out = std::io::stdout();
                 write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes()))

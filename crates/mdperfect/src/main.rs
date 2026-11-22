@@ -23,8 +23,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, KeyboardEnhancementFlags,
-    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::{cursor, execute, terminal};
 
@@ -36,6 +36,9 @@ fn restore_terminal(kbd_enhanced: bool) {
     let mut out = io::stdout();
     if kbd_enhanced {
         let _ = execute!(out, PopKeyboardEnhancementFlags);
+    }
+    if !cfg!(windows) {
+        let _ = execute!(out, DisableBracketedPaste);
     }
     let _ = execute!(
         out,
@@ -57,6 +60,11 @@ impl TerminalGuard {
         let mut out = io::stdout();
         terminal::enable_raw_mode()?;
         execute!(out, terminal::EnterAlternateScreen, EnableMouseCapture)?;
+        // a terminal paste arrives as one event, not as typed keys (the
+        // Windows console reports a paste as keys and has no such mode)
+        if !cfg!(windows) {
+            let _ = execute!(out, EnableBracketedPaste);
+        }
         let kbd_enhanced = !cfg!(windows)
             && terminal::supports_keyboard_enhancement().unwrap_or(false)
             && execute!(

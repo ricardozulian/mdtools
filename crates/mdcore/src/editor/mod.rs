@@ -20,13 +20,14 @@ use crate::buffer::TextBuffer;
 use crate::geometry::Geometry;
 use crate::history::History;
 use crate::md::model::{DocBlocks, DocModel};
-use crate::md::parse::Block;
+use crate::md::parse::{Block, BlockKind};
 
 mod clean;
 mod format;
 mod formatted;
 mod search;
 
+pub use clean::{Clip, html_of};
 pub use format::{BOX_PALETTE, TREE_TEMPLATE, table_snippet};
 
 /// Selects raw Markdown source or source-mapped formatted presentation.
@@ -123,11 +124,15 @@ pub enum EditCmd {
     SelectAll,
     /// Drop the selection.
     ClearSelection,
-    /// Return the selection text (raw or clean, per view) in the outcome.
+    /// Return the selection (raw or clean, per view) in the outcome.
     Copy,
-    /// Return the selection text in the outcome and delete it.
+    /// Return the selection in the outcome and delete it.
     Cut,
-    /// Insert clipboard text (CRLF is normalized).
+    /// Return the code block at the caret in the outcome: the code without
+    /// fences or final newline.
+    CopyCodeBlock,
+    /// Insert clipboard text (CRLF is normalized). When the text is this
+    /// editor's last copy, its Markdown form goes in instead.
     Paste(String),
     /// Toggle an inline style on the selection.
     Inline(Inline),
@@ -213,6 +218,8 @@ pub enum Notice {
     YamlMarkupOnly,
     /// Line endings switched; `true` = CRLF.
     LineEndings(bool),
+    /// Copy Code Block with the caret outside a code block.
+    NotInCodeBlock,
 }
 
 impl Notice {
@@ -232,6 +239,7 @@ impl Notice {
             Notice::NoSearch => "Nothing to repeat — use Find first".into(),
             Notice::Replaced(n) => format!("Replaced {n} occurrence(s)"),
             Notice::YamlMarkupOnly => "YAML files edit as markup only (no formatted view)".into(),
+            Notice::NotInCodeBlock => "Put the caret in a code block first".into(),
             Notice::LineEndings(crlf) => format!(
                 "Line endings: {} — applied on save",
                 if *crlf {
@@ -249,8 +257,10 @@ impl Notice {
 pub struct Outcome {
     /// Message for the status bar.
     pub notice: Option<Notice>,
-    /// Text the front end must put on the system clipboard (Copy/Cut).
-    pub clipboard: Option<String>,
+    /// What the front end must put on the system clipboard (Copy, Cut,
+    /// Copy Code Block): `plain` as text, plus `html` where the platform
+    /// supports rich text.
+    pub clipboard: Option<Clip>,
     /// True when the buffer text changed.
     pub edited: bool,
 }
@@ -283,6 +293,9 @@ pub struct Editor {
     /// Blocks of the buffer version the current command started from.
     cur: Arc<Vec<Block>>,
     notice: Option<Notice>,
+    /// The last copy of this editor: a paste of its plain text inserts its
+    /// Markdown, so formatting survives a copy and paste inside the app.
+    last_copy: Option<Clip>,
 }
 
 impl Default for Editor {
@@ -314,6 +327,7 @@ impl Editor {
             model: DocModel::new(),
             cur: Arc::new(Vec::new()),
             notice: None,
+            last_copy: None,
         }
     }
 
@@ -529,22 +543,45 @@ impl Editor {
             }
             EditCmd::ClearSelection => self.anchor = None,
             EditCmd::Copy => match self.sel_range() {
-                Some(sel) => clipboard = Some(self.selection_text(&sel)),
+                Some(sel) => clipboard = Some(self.selection_clip(&sel)),
                 None => self.notice = Some(Notice::NothingSelected),
             },
+            EditCmd::CopyCodeBlock => {
+                let at = self.cursor;
+                match self
+                    .block_containing(at)
+                    .filter(|b| b.kind == BlockKind::CodeBlock)
+                    .cloned()
+                {
+                    Some(b) => clipboard = Some(self.code_block_clip(&b)),
+                    None => self.notice = Some(Notice::NotInCodeBlock),
+                }
+            }
             EditCmd::Cut => match self.sel_range() {
                 None => self.notice = Some(Notice::NothingSelected),
                 Some(sel) if formatted && !self.fmt_sel_editable(&sel) => {
                     self.notice = Some(Notice::ReadOnlyHere)
                 }
                 Some(sel) => {
-                    clipboard = Some(self.selection_text(&sel));
+                    clipboard = Some(self.selection_clip(&sel));
                     self.history.break_group();
                     self.apply_edit(sel, "");
                 }
             },
             EditCmd::Paste(text) => {
-                let text = normalize_newlines(&text);
+                let mut text = normalize_newlines(&text);
+                // our own copy comes back as Markdown, except into code
+                if let Some(c) = &self.last_copy
+                    && c.plain == text
+                {
+                    let at = self.sel_range().map_or(self.cursor, |s| s.start);
+                    let in_code = self.cur.iter().any(|b| {
+                        b.kind == BlockKind::CodeBlock && b.range.start < at && at < b.range.end
+                    });
+                    if !in_code {
+                        text = c.markdown.clone();
+                    }
+                }
                 if formatted {
                     self.formatted_insert(&text, geo);
                 } else {
@@ -604,6 +641,9 @@ impl Editor {
                 self.modified = true;
                 self.notice = Some(Notice::LineEndings(self.crlf));
             }
+        }
+        if let Some(c) = &clipboard {
+            self.last_copy = Some(c.clone());
         }
         Outcome {
             notice: self.notice.take(),

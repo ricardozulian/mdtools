@@ -12,6 +12,7 @@ publish = false
 testkit = []
 
 [dependencies]
-pulldown-cmark.workspace = true
+# "html": renders a copied selection for rich-text clipboard targets
+pulldown-cmark = { workspace = true, features = ["html"] }
 unicode-segmentation.workspace = true
 unicode-width.workspace = true

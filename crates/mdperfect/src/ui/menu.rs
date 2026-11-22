@@ -24,6 +24,8 @@ pub enum Command {
     Cut,
     /// Copy the selection.
     Copy,
+    /// Copy the code block at the caret (code only, no fences).
+    CopyBlock,
     /// Paste clipboard text.
     Paste,
     /// Select the entire source document.
@@ -171,6 +173,12 @@ pub const MENUS: &[MenuDef] = &[
                 hotkey: 'c',
                 shortcut: "Ctrl+C",
                 cmd: Command::Copy,
+            },
+            MenuItem::Item {
+                label: "Copy Code Block",
+                hotkey: 'b',
+                shortcut: "Ctrl+E",
+                cmd: Command::CopyBlock,
             },
             MenuItem::Item {
                 label: "Paste",

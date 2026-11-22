@@ -52,6 +52,9 @@ views and the same editing rules (both apps share the `mdcore` crate):
   dialogs, drag-and-drop, light and dark themes, zoom.
 - Crash recovery: unsaved changes are snapshotted every 30 seconds and
   offered back if mdpad closes unexpectedly.
+- Copy gives clean text to other programs, formatted text to Word and
+  mail, and keeps the Markdown inside mdpad. Code blocks have a **Copy**
+  button (see [Copy and paste](#copy-and-paste)).
 - Built for large files: only the visible text is laid out, and edits
   re-parse only the blocks around them (about 8 ms per keystroke on a
   1 MB document).
@@ -79,6 +82,26 @@ word-processor rule. Enter inside a list continues the list (Enter on an
 empty item leaves it). Tables and raw HTML render in the formatted view but
 are edited in markup view (the status bar reminds you).
 
+## Copy and paste
+
+Inside the editor, a copy keeps its Markdown. Outside, other programs get
+text without the Markdown tags:
+
+| Copy from | Other programs get | Rich-text apps (Word, mail) get | A paste in the same editor gets |
+|---|---|---|---|
+| Formatted view | the text as you see it | formatted text (HTML) | the Markdown |
+| Markup view | the Markdown source | the Markdown source | the Markdown source |
+| `Ctrl+E` (Edit → Copy Code Block) | the code only: no fence lines, no final newline | a code block | the fenced block |
+
+- **Commands into a shell**: put the caret anywhere in a code block and
+  press `Ctrl+E`, then paste into the terminal. There is no final newline,
+  so the shell does not run the command before you press Enter. mdpad also
+  shows a **Copy** button on a code block under the mouse.
+- The editor recognizes its own last copy: when the pasted text is the
+  same, it inserts the Markdown, so bold, lists and headings survive. A
+  paste into a code block always inserts the plain text.
+- Over SSH, mdperfect copies with OSC 52, which carries plain text only.
+
 ## Everything else
 
 - **CommonMark + GFM**: tables, strikethrough, task lists. Headings get
@@ -97,7 +120,7 @@ are edited in markup view (the status bar reminds you).
   keep whatever they came with.
 - **YAML**: front matter is highlighted key-by-key; `.yaml`/`.yml` files
   open in a dedicated YAML mode.
-- **Clipboard = the system clipboard.** Nothing is retained in-app.
+- **Clipboard = the system clipboard** (see [Copy and paste](#copy-and-paste)).
   Works over SSH via OSC 52 (copy only).
 - **DOS-style everything**: Alt+letter menus (`F10` too), bordered dialogs
   with shadows, a Find/Replace dialog, a file-open dialog with a directory
@@ -118,6 +141,7 @@ are edited in markup view (the status bar reminds you).
 | `Shift` + any motion | Select |
 | `Ctrl+A` | Select all |
 | `Ctrl+X/C/V` (also `Shift+Del`, `Ctrl+Ins`, `Shift+Ins`) | Cut / Copy / Paste |
+| `Ctrl+E` | Copy the code block at the caret (code only, for a shell) |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `Ctrl+B`, `Ctrl+I` | Bold, Italic (more styles in the Format menu) |
 | `Ctrl+F`, `Ctrl+R` | Find, Replace |
@@ -169,6 +193,12 @@ for Windows, macOS and Linux) are in [BUILDING.md](BUILDING.md).
   warning.
 - **Mouse capture** takes over the terminal's own text selection; use
   `Shift+drag` for the terminal's native selection, or just select with
-  the keyboard.
+  the keyboard. A native selection copies the screen as drawn (wrapped
+  lines, borders); to copy a command, use `Ctrl+E` instead.
+- **Pasting**: on Linux and macOS, mdperfect turns on bracketed paste, so a
+  terminal paste (`Ctrl+Shift+V`, a right click, a paste over SSH) arrives
+  as one edit, not as typed keys.
+- **tmux over SSH**: tmux passes an OSC 52 copy to your local clipboard
+  only with `set -g set-clipboard on` in `~/.tmux.conf`.
 - Files keep their original line endings (CRLF/LF) on save; switch them
   under File → Line Endings.

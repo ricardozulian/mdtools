@@ -251,6 +251,10 @@ impl App {
             Action::Cut => self.do_cut(),
             Action::Copy => self.do_copy(),
             Action::Paste => self.do_paste(),
+            Action::PasteText(text) => {
+                self.run(EditCmd::Paste(text));
+            }
+            Action::CopyBlock => self.do_copy_block(),
             Action::Find => self.execute(Command::Find),
             Action::ReplaceDlg => self.execute(Command::Replace),
             Action::FindNext => self.execute(Command::FindNext),
@@ -341,9 +345,19 @@ impl App {
 
     fn do_copy(&mut self) {
         let out = self.run(EditCmd::Copy);
-        if let Some(text) = out.clipboard {
-            match self.clipboard.set(&text) {
+        if let Some(clip) = out.clipboard {
+            match self.clipboard.set(&clip) {
                 Ok(()) => self.set_status("Copied to clipboard"),
+                Err(e) => self.set_status(format!("Copy failed: {e}")),
+            }
+        }
+    }
+
+    fn do_copy_block(&mut self) {
+        let out = self.run(EditCmd::CopyCodeBlock);
+        if let Some(clip) = out.clipboard {
+            match self.clipboard.set(&clip) {
+                Ok(()) => self.set_status("Code block copied"),
                 Err(e) => self.set_status(format!("Copy failed: {e}")),
             }
         }
@@ -351,8 +365,8 @@ impl App {
 
     fn do_cut(&mut self) {
         let out = self.run(EditCmd::Cut);
-        if let Some(text) = out.clipboard {
-            match self.clipboard.set(&text) {
+        if let Some(clip) = out.clipboard {
+            match self.clipboard.set(&clip) {
                 Ok(()) => self.set_status("Cut to clipboard"),
                 Err(e) => {
                     // the text never reached the clipboard: put it back
@@ -860,6 +874,7 @@ impl App {
             }
             Command::Cut => self.do_cut(),
             Command::Copy => self.do_copy(),
+            Command::CopyBlock => self.do_copy_block(),
             Command::Paste => self.do_paste(),
             Command::Find => {
                 let dlg = self.find_dialog_prefilled(false);
@@ -1557,6 +1572,21 @@ mod tests {
         assert_eq!(a.formatted_clean_text(&sel), "some bold text");
         a.ed.view = ViewMode::Markup;
         assert_eq!(a.selection_text(&sel), "some **bold** text");
+    }
+
+    #[test]
+    fn terminal_paste_of_own_copy_keeps_the_markdown() {
+        let src = "some **bold** text\n\n";
+        let mut a = fmt_app(src);
+        a.ed.anchor = Some(5);
+        a.ed.cursor = 13;
+        let clip = a.run(EditCmd::Copy).clipboard.unwrap();
+        assert_eq!(clip.plain, "bold");
+        a.ed.view = ViewMode::Markup;
+        a.ed.anchor = None;
+        a.ed.cursor = src.len();
+        a.handle(Action::PasteText("bold".into()));
+        assert_eq!(a.ed.buffer.text(), "some **bold** text\n\n**bold**");
     }
 
     #[test]
