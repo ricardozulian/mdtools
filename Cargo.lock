@@ -1361,9 +1361,11 @@ dependencies = [
  "mdcore",
  "pulldown-cmark",
  "serde",
+ "signal-hook",
  "toml",
  "unicode-segmentation",
  "unicode-width",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

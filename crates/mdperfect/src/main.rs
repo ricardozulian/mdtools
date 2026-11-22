@@ -8,6 +8,7 @@
 mod app;
 mod clipboard;
 mod config;
+mod emergency;
 mod term;
 mod theme;
 mod ui;
@@ -88,7 +89,36 @@ fn main() -> io::Result<()> {
         }
     };
 
-    let _guard = TerminalGuard::init()?;
+    emergency::install();
+    let guard = TerminalGuard::init()?;
+
+    // A panic unwinds to here (release builds use panic = "unwind" for
+    // this): the panic hook has already restored the terminal and printed
+    // the message; save the unsaved work before the process ends.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut app)));
+    match result {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => {
+            // the terminal went away (closed window, lost connection)
+            app.emergency_snapshot();
+            Err(e)
+        }
+        Err(_) => {
+            let saved = app.emergency_snapshot();
+            drop(guard);
+            if saved {
+                eprintln!(
+                    "mdperfect: your unsaved changes were kept; start mdperfect again to recover them."
+                );
+            }
+            std::process::exit(101);
+        }
+    }
+}
+
+/// The event loop. Returns on quit, or with an error when the terminal is
+/// gone; a closing terminal also ends it through [`emergency::requested`].
+fn run(app: &mut App) -> io::Result<()> {
     let (w, h) = terminal::size()?;
     let mut screen = Screen::new(w, h);
     let mut out = io::stdout();
@@ -97,7 +127,22 @@ fn main() -> io::Result<()> {
         app.draw(&mut screen);
         screen.flush(&mut out)?;
 
-        // block for the first event, then drain the queue (fast paste, key repeat)
+        // wait for input, but wake up for a due snapshot and to notice a
+        // closing terminal
+        loop {
+            let wait = app.tick_recovery();
+            if emergency::requested() {
+                app.emergency_snapshot();
+                emergency::done();
+                return Ok(());
+            }
+            let timeout = wait.map_or(emergency::POLL, |w| w.min(emergency::POLL));
+            if event::poll(timeout)? {
+                break;
+            }
+        }
+
+        // drain the queue (fast paste, key repeat)
         let mut pending = vec![event::read()?];
         while event::poll(Duration::ZERO)? {
             pending.push(event::read()?);

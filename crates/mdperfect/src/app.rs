@@ -12,7 +12,10 @@ use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use std::time::Instant;
+
 use mdcore::editor::{EditCmd, Editor, Inline, Notice, Outcome};
+use mdcore::recovery::{Recovery, Snapshot};
 use mdcore::geometry::cells::{CellMarkup, TAB_STOP, offset_at_visual_col, visual_col};
 
 use crate::clipboard::Clipboard;
@@ -62,6 +65,10 @@ pub struct App {
     formatted: Formatted,
     markup: CellMarkup,
     clipboard: Clipboard,
+    recovery: Recovery,
+    /// Crashed sessions still to offer (newest last).
+    orphans: Vec<Snapshot>,
+    started: Instant,
     /// False right after wheel scrolling so the viewport doesn't snap
     /// back to the caret on the next draw.
     follow_cursor: bool,
@@ -75,7 +82,16 @@ impl App {
     pub fn new(path: Option<PathBuf>) -> io::Result<Self> {
         let (ed, is_new) = Editor::open_or_new(path)?;
         let cfg = config::load();
-        Ok(App {
+        // tests never touch the user's recovery folder
+        let dir = if cfg!(test) {
+            None
+        } else {
+            dirs::data_dir().map(|d| d.join("mdperfect").join("recovery"))
+        };
+        let recovery = Recovery::new(dir);
+        let mut orphans = recovery.find_orphans();
+        orphans.reverse(); // pop() takes the newest first
+        let mut app = App {
             ed,
             scroll_row: 0,
             scroll_col: 0,
@@ -91,7 +107,35 @@ impl App {
             markup: CellMarkup::default(),
             clipboard: Clipboard::new(),
             follow_cursor: true,
-        })
+            recovery,
+            orphans,
+            started: Instant::now(),
+        };
+        app.offer_next_orphan();
+        Ok(app)
+    }
+
+    // ------------------------------------------------------------ crash recovery
+
+    /// Shows the recovery prompt for the next crashed session, if any.
+    fn offer_next_orphan(&mut self) {
+        if let Some(snap) = self.orphans.pop() {
+            self.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::recover(snap)));
+        }
+    }
+
+    /// Writes a recovery snapshot when one is due. Returns how long the
+    /// main loop may sleep before the next one is due.
+    pub fn tick_recovery(&mut self) -> Option<std::time::Duration> {
+        let now = self.started.elapsed().as_secs_f64();
+        self.recovery
+            .tick(&self.ed, now)
+            .map(std::time::Duration::from_secs_f64)
+    }
+
+    /// Snapshot unsaved work immediately (terminal closing, panic).
+    pub fn emergency_snapshot(&mut self) -> bool {
+        self.recovery.snapshot_now(&self.ed)
     }
 
     /// Returns the non-empty selection as an ordered source-byte range.
@@ -595,9 +639,14 @@ impl App {
         let n = c.buttons.len();
         match action {
             Action::Escape => {
-                // Esc = Cancel for discard; back to Save As for overwrite
-                if let ConfirmKind::Overwrite { prev, .. } = c.kind {
-                    self.focus = Focus::Dialog(Dialog::File(*prev));
+                // Esc = Cancel for discard; back to Save As for overwrite;
+                // Later for recovery (the snapshot stays for next time)
+                match c.kind {
+                    ConfirmKind::Overwrite { prev, .. } => {
+                        self.focus = Focus::Dialog(Dialog::File(*prev))
+                    }
+                    ConfirmKind::Recover(_) => self.offer_next_orphan(),
+                    ConfirmKind::Discard { .. } => {}
                 }
             }
             Action::Move {
@@ -641,6 +690,23 @@ impl App {
                 0 => self.write_to(path, after),
                 _ => self.focus = Focus::Dialog(Dialog::File(*prev)),
             },
+            ConfirmKind::Recover(snap) => {
+                match button {
+                    0 => {
+                        let view = self.ed.view;
+                        self.ed = Editor::from_recovered(&snap.text, snap.path.clone(), snap.crlf);
+                        if !self.ed.is_yaml() {
+                            self.ed.view = view;
+                        }
+                        self.reset_view();
+                        self.recovery.remove(&snap);
+                        self.set_status(format!("Recovered {} — save to keep it", snap.name()));
+                    }
+                    1 => self.recovery.remove(&snap),
+                    _ => {} // Later: keep the files for the next start
+                }
+                self.offer_next_orphan();
+            }
         }
     }
 
@@ -878,7 +944,11 @@ impl App {
             After::None => {}
             After::New => self.new_file(),
             After::ShowOpen => self.show_open(),
-            After::Exit => self.want_quit = true,
+            After::Exit => {
+                // saved or deliberately discarded: nothing to recover
+                self.recovery.discard();
+                self.want_quit = true;
+            }
         }
     }
 
@@ -1851,6 +1921,60 @@ mod tests {
         a.ed.cursor = 5;
         a.execute(Command::Bold);
         assert_eq!(a.ed.buffer.text(), src, "table cells stay untouched");
+    }
+
+    fn snapshot() -> Snapshot {
+        Snapshot {
+            id: "1-1".into(),
+            path: Some(PathBuf::from("notes.md")),
+            crlf: true,
+            saved_at: 0,
+            text: "recovered text\n".into(),
+        }
+    }
+
+    #[test]
+    fn recovery_prompt_restore_brings_the_work_back() {
+        let mut a = app_with("current");
+        a.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::recover(snapshot())));
+        a.handle(Action::Insert('r'));
+        assert_eq!(a.ed.buffer.text(), "recovered text\n");
+        assert_eq!(a.ed.path.as_deref(), Some(std::path::Path::new("notes.md")));
+        assert!(a.ed.crlf);
+        assert!(a.ed.modified, "restored work is unsaved until saved");
+        assert!(matches!(a.focus, Focus::Editor));
+    }
+
+    #[test]
+    fn recovery_prompt_discard_and_later_keep_the_document() {
+        for key in ['d', 'l'] {
+            let mut a = app_with("current");
+            a.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::recover(snapshot())));
+            a.handle(Action::Insert(key));
+            assert_eq!(a.ed.buffer.text(), "current");
+            assert!(matches!(a.focus, Focus::Editor));
+        }
+        // Esc means Later
+        let mut a = app_with("current");
+        a.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::recover(snapshot())));
+        a.handle(Action::Escape);
+        assert_eq!(a.ed.buffer.text(), "current");
+    }
+
+    #[test]
+    fn several_crashed_sessions_are_offered_one_by_one() {
+        let mut a = app_with("current");
+        let mut second = snapshot();
+        second.text = "second".into();
+        a.orphans = vec![second];
+        a.focus = Focus::Dialog(Dialog::Confirm(ConfirmDialog::recover(snapshot())));
+        a.handle(Action::Insert('l'));
+        assert!(
+            matches!(a.focus, Focus::Dialog(Dialog::Confirm(_))),
+            "the next snapshot is offered"
+        );
+        a.handle(Action::Insert('r'));
+        assert_eq!(a.ed.buffer.text(), "second");
     }
 
     #[test]

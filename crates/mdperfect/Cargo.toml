@@ -16,5 +16,11 @@ toml = "1.1.2"
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+
 [dev-dependencies]
 insta = "1.48.0"

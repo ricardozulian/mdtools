@@ -6,8 +6,10 @@ MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
 
 > [!WARNING]
 > **Version 0.1.0 is early software. Use it on copies of important files.**
-> mdperfect has no autosave, recovery journal, backup-file rotation, or crash
-> recovery. Saving writes directly to the selected path; a process crash,
+> mdperfect keeps a crash-recovery snapshot of unsaved work (every 30
+> seconds, and at once when the terminal closes or the program fails) and
+> offers it back at the next start. It has no autosave and no backup-file
+> rotation. Saving writes directly to the selected path; a process crash,
 > power loss, full disk, storage error, or operating-system failure during a
 > save can leave that file incomplete or empty. Keep important documents in
 > version control or another backup system and verify saved output before

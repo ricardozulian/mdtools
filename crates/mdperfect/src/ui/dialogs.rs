@@ -149,9 +149,26 @@ pub enum ConfirmKind {
         /// Previous dialog restored when overwrite is declined.
         prev: Box<FileDialog>,
     },
+    /// Unsaved work from a crashed session: Restore / Discard / Later.
+    Recover(Box<mdcore::recovery::Snapshot>),
 }
 
 impl ConfirmDialog {
+    /// Builds the Restore/Discard/Later prompt for a crash snapshot.
+    pub fn recover(snap: mdcore::recovery::Snapshot) -> Self {
+        ConfirmDialog {
+            title: "Recover Unsaved Work".into(),
+            message: format!("Unsaved changes to {} from {}.", snap.name(), snap.age()),
+            buttons: vec![
+                ("Restore".into(), 'r'),
+                ("Discard".into(), 'd'),
+                ("Later".into(), 'l'),
+            ],
+            sel: 0,
+            kind: ConfirmKind::Recover(Box::new(snap)),
+        }
+    }
+
     /// Builds the Save/Discard/Cancel prompt for a modified document.
     pub fn discard(doc_name: &str, after: After) -> Self {
         ConfirmDialog {

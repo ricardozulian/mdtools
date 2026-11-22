@@ -13,18 +13,20 @@ unicode-segmentation = "1.13.3"
 unicode-width = "0.2.2"
 arboard = { version = "3.6.1", default-features = false }
 
-# mdperfect (TUI): smallest binary
+# mdperfect (TUI): smallest binary. panic = "unwind" (the default) so a
+# panic reaches main(), which saves unsaved work for crash recovery.
 [profile.release]
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
 
-# mdpad (GUI): egui text layout and tessellation need speed more than size
+# mdpad (GUI): egui text layout and tessellation need speed more than size;
+# it snapshots unsaved work every 30 s instead of catching panics
 [profile.release-gui]
 inherits = "release"
 opt-level = 3
+panic = "abort"
 
 # glutin 0.32.3 with a WGL pixel-format fix (see third_party/glutin/PATCHED.md)
 [patch.crates-io]

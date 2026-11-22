@@ -82,13 +82,17 @@ impl Recovery {
     /// Starts recovery in `dir` (created when missing). Without a usable
     /// directory recovery is off and every call is a no-op.
     pub fn new(dir: Option<PathBuf>) -> Self {
+        // pid + start time + a per-process counter: unique even when one
+        // process creates several sessions in the same millisecond
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let id = format!(
-            "{}-{}",
+            "{}-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis())
-                .unwrap_or(0)
+                .unwrap_or(0),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
         let dir = dir.filter(|d| fs::create_dir_all(d).is_ok());
         let lock = dir.as_ref().and_then(|d| {
@@ -122,7 +126,21 @@ impl Recovery {
         let mut out = Vec::new();
         for e in entries.flatten() {
             let p = e.path();
-            if p.extension().and_then(|x| x.to_str()) != Some("meta") {
+            let ext = p.extension().and_then(|x| x.to_str());
+            if ext == Some("lock") {
+                // a killed session with nothing unsaved leaves only its
+                // lock: delete it when nobody holds it and no snapshot exists
+                if !p.with_extension("meta").exists()
+                    && p.file_stem().and_then(|s| s.to_str()) != Some(self.id.as_str())
+                    && let Ok(f) = OpenOptions::new().read(true).write(true).open(&p)
+                    && f.try_lock().is_ok()
+                {
+                    drop(f);
+                    let _ = fs::remove_file(&p);
+                }
+                continue;
+            }
+            if ext != Some("meta") {
                 continue;
             }
             let Some(id) = p.file_stem().and_then(|s| s.to_str()).map(str::to_string) else {
@@ -361,6 +379,25 @@ mod tests {
         ed.modified = false;
         assert!(!r.snapshot_now(&ed));
         r.crash();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stale_lock_files_are_cleaned_up() {
+        let dir = temp_dir("stale");
+        // a killed session that had nothing unsaved: only its lock remains
+        let dead = Recovery::new(Some(dir.clone()));
+        let dead_lock = dir.join(format!("{}.lock", dead.id));
+        dead.crash();
+        // a live session keeps its lock
+        let live = Recovery::new(Some(dir.clone()));
+        let live_lock = dir.join(format!("{}.lock", live.id));
+        let scanner = Recovery::new(Some(dir.clone()));
+        assert!(scanner.find_orphans().is_empty());
+        assert!(!dead_lock.exists(), "stale lock removed");
+        assert!(live_lock.exists(), "live lock kept");
+        drop(live);
+        drop(scanner);
         let _ = fs::remove_dir_all(&dir);
     }
 
