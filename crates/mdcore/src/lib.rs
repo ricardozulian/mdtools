@@ -9,6 +9,8 @@
 pub mod buffer;
 /// Plain-text search with wrap-around.
 pub mod find;
+/// View geometry (caret placement and movement per front end).
+pub mod geometry;
 /// Undo/redo history with word-level coalescing.
 pub mod history;
 /// Markdown parsing, highlighting, cell layout and YAML support.

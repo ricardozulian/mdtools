@@ -28,7 +28,7 @@ use crate::ui::dialogs::{
 };
 use crate::ui::menu::{self, Command, DropdownHit, MenuCtx, MenuState};
 use crate::view::ViewMode;
-use crate::view::formatted::Formatted;
+use crate::view::formatted::{Formatted, FormattedDraw};
 
 const TAB_STOP: usize = 4;
 
