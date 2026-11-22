@@ -10,7 +10,7 @@ use eframe::egui::{
 use mdcore::editor::{EditCmd, Editor, Motion, Notice};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::markup::MarkupView;
+use crate::page::PageView;
 use crate::theme::PadTheme;
 
 /// Page geometry in points.
@@ -104,8 +104,9 @@ fn word_at(ed: &Editor, offset: usize) -> Range<usize> {
 pub fn show(
     ui: &mut Ui,
     ed: &mut Editor,
-    view: &mut MarkupView,
+    view: &mut dyn PageView,
     theme: &PadTheme,
+    font_size: f32,
     state: &mut EditorState,
 ) -> WidgetOutput {
     let mut out = WidgetOutput::default();
@@ -117,10 +118,11 @@ pub fn show(
     let avail = ui.available_rect_before_wrap();
     let page_w = (avail.width() - 2.0 * DESK_GUTTER).clamp(320.0, PAGE_MAX_WIDTH);
     let text_w = page_w - 2.0 * PAGE_MARGIN_X;
-    view.configure(text_w, theme, ed.is_yaml(), view.font_size);
-    view.refresh(&ed.buffer);
+    view.configure(text_w, theme, ed.is_yaml(), font_size);
+    let blocks = ed.blocks();
+    view.refresh(&ed.buffer, &blocks);
     let row_h = view.row_height();
-    view.page_rows = ((avail.height() - 2.0 * PAGE_MARGIN_Y) / row_h).max(1.0) as usize;
+    view.set_page_rows(((avail.height() - 2.0 * PAGE_MARGIN_Y) / row_h).max(1.0) as usize);
 
     // ---------------------------------------------------- keyboard and text input
     let focused = ctx.memory(|m| m.has_focus(id));
@@ -160,7 +162,7 @@ pub fn show(
                 _ => None,
             };
             if let Some(cmd) = cmd {
-                let res = ed.exec(cmd, view);
+                let res = ed.exec(cmd, &mut *view);
                 if let Some(text) = res.clipboard {
                     ctx.copy_text(text);
                 }
@@ -173,7 +175,8 @@ pub fn show(
             }
         }
     }
-    view.refresh(&ed.buffer);
+    let blocks = ed.blocks();
+    view.refresh(&ed.buffer, &blocks);
 
     // ---------------------------------------------------- scroll area with the page
     let follow = std::mem::take(&mut state.follow_caret);
@@ -233,29 +236,18 @@ pub fn show(
                 state.last_activity = now;
             }
 
-            // ------------------------------------------------ visible lines
-            let n = view.line_count();
-            let first = view.line_at_y((viewport.min.y - PAGE_MARGIN_Y).max(0.0));
+            // ------------------------------------------------ visible items
+            let n = view.item_count();
+            let first = view.item_at_y((viewport.min.y - PAGE_MARGIN_Y).max(0.0));
             let sel = ed.sel_range();
-            let mut li = first;
-            while li < n {
-                let top = view.line_top(li);
-                if top + PAGE_MARGIN_Y > viewport.max.y {
+            let painter = ui.painter().clone();
+            let mut i = first;
+            while i < n {
+                if view.item_top(i) + PAGE_MARGIN_Y > viewport.max.y {
                     break;
                 }
-                let galley = view.galley(&ed.buffer, li);
-                let line_origin = to_screen(vec2(0.0, top));
-                if let Some(s) = &sel {
-                    for r in view.selection_rects(&ed.buffer, li, s) {
-                        ui.painter().rect_filled(
-                            r.translate(line_origin.to_vec2()),
-                            CornerRadius::ZERO,
-                            theme.selection,
-                        );
-                    }
-                }
-                ui.painter().galley(line_origin, galley, theme.text);
-                li += 1;
+                view.paint_item(&ed.buffer, i, &painter, text_origin, sel.as_ref());
+                i += 1;
             }
 
             // ------------------------------------------------ caret, IME, follow
@@ -272,7 +264,7 @@ pub fn show(
                     let g = ctx.fonts_mut(|f| {
                         f.layout_no_wrap(
                             pre.clone(),
-                            egui::FontId::monospace(view.font_size),
+                            egui::FontId::proportional(font_size),
                             theme.text,
                         )
                     });

@@ -8,9 +8,11 @@ use eframe::egui::{
     self, Align, CentralPanel, Frame, Key, KeyboardShortcut, Layout, Margin, Modal, Modifiers,
     Panel, RichText, Ui, ViewportCommand,
 };
-use mdcore::editor::{EditCmd, Editor, Inline, Notice};
+use mdcore::editor::{EditCmd, Editor, Inline, Notice, ViewMode};
 
+use crate::formatted::FormattedView;
 use crate::markup::MarkupView;
+use crate::page::PageView;
 use crate::theme::{DARK, LIGHT, PadTheme};
 use crate::widget::{self, EditorState};
 
@@ -35,6 +37,7 @@ enum Cmd {
     Paste,
     SelectAll,
     Theme,
+    ToggleView,
     ZoomIn,
     ZoomOut,
     Inline(Inline),
@@ -67,6 +70,7 @@ const SHORTCUTS: &[(Modifiers, Key, Cmd)] = &[
     (Modifiers::COMMAND, Key::Num2, Cmd::Heading(2)),
     (Modifiers::COMMAND, Key::Num3, Cmd::Heading(3)),
     (Modifiers::COMMAND, Key::Num0, Cmd::Heading(0)),
+    (Modifiers::CTRL, Key::W, Cmd::ToggleView),
     (Modifiers::COMMAND, Key::Plus, Cmd::ZoomIn),
     (Modifiers::COMMAND, Key::Equals, Cmd::ZoomIn),
     (Modifiers::COMMAND, Key::Minus, Cmd::ZoomOut),
@@ -92,6 +96,9 @@ enum Pending {
 pub struct MdPad {
     ed: Editor,
     markup: MarkupView,
+    formatted: FormattedView,
+    /// Body font size of the formatted view; markup uses one point less.
+    font_size: f32,
     editor: EditorState,
     theme: &'static PadTheme,
     notice: Option<(String, f64)>,
@@ -118,6 +125,8 @@ impl MdPad {
         let mut app = MdPad {
             ed: Editor::new(),
             markup: MarkupView::new(&cc.egui_ctx),
+            formatted: FormattedView::new(&cc.egui_ctx),
+            font_size: 16.0,
             editor: EditorState::default(),
             theme,
             notice: None,
@@ -128,7 +137,7 @@ impl MdPad {
             about: false,
         };
         if let Ok(size) = get("font_size").parse::<f32>() {
-            app.markup.font_size = size.clamp(9.0, 32.0);
+            app.font_size = size.clamp(9.0, 32.0);
         }
         if let Some(p) = path {
             match Editor::open_or_new(Some(p)) {
@@ -163,7 +172,10 @@ impl MdPad {
     }
 
     fn exec(&mut self, ctx: &egui::Context, cmd: EditCmd) {
-        let out = self.ed.exec(cmd, &mut self.markup);
+        let out = match self.ed.view {
+            ViewMode::Markup => self.ed.exec(cmd, &mut self.markup),
+            ViewMode::Formatted => self.ed.exec(cmd, &mut self.formatted),
+        };
         if let Some(text) = out.clipboard {
             ctx.copy_text(text);
         }
@@ -283,8 +295,9 @@ impl MdPad {
                 self.theme = if self.theme.dark { &LIGHT } else { &DARK };
                 ctx.set_visuals(self.theme.visuals());
             }
-            Cmd::ZoomIn => self.markup.font_size = (self.markup.font_size + 1.0).min(32.0),
-            Cmd::ZoomOut => self.markup.font_size = (self.markup.font_size - 1.0).max(9.0),
+            Cmd::ToggleView => self.exec(ctx, EditCmd::ToggleView),
+            Cmd::ZoomIn => self.font_size = (self.font_size + 1.0).min(32.0),
+            Cmd::ZoomOut => self.font_size = (self.font_size - 1.0).max(9.0),
             Cmd::Inline(style) => self.exec(ctx, EditCmd::Inline(style)),
             Cmd::Heading(level) => self.exec(ctx, EditCmd::Heading(level)),
             Cmd::Rule => self.exec(ctx, EditCmd::InsertRule),
@@ -343,7 +356,11 @@ impl MdPad {
                 self.item(ui, "Select All", Cmd::SelectAll);
             });
             ui.menu_button("View", |ui| {
-                ui.add_enabled(false, egui::Button::new("Formatted View (coming next)"));
+                let label = match self.ed.view {
+                    ViewMode::Markup => "Formatted View",
+                    ViewMode::Formatted => "Markup View",
+                };
+                self.item(ui, label, Cmd::ToggleView);
                 ui.separator();
                 let label = format!("Theme: {}", self.theme.name);
                 self.item(ui, &label, Cmd::Theme);
@@ -418,7 +435,11 @@ impl MdPad {
                 let col = buf.line(li)[..self.ed.cursor - buf.line_start(li)]
                     .chars()
                     .count();
-                let view = if self.ed.is_yaml() { "YAML" } else { "MARKUP" };
+                let view = match (self.ed.is_yaml(), self.ed.view) {
+                    (true, _) => "YAML",
+                    (false, ViewMode::Markup) => "MARKUP",
+                    (false, ViewMode::Formatted) => "FORMATTED",
+                };
                 let eol = self.ed.line_ending_label();
                 let ctx = ui.ctx().clone();
                 if ui
@@ -546,7 +567,11 @@ impl eframe::App for MdPad {
                 if modal_open {
                     self.editor.want_focus = false;
                 }
-                let out = widget::show(ui, &mut self.ed, &mut self.markup, self.theme, &mut self.editor);
+                let (view, size): (&mut dyn PageView, f32) = match self.ed.view {
+                    ViewMode::Markup => (&mut self.markup, self.font_size - 1.0),
+                    ViewMode::Formatted => (&mut self.formatted, self.font_size),
+                };
+                let out = widget::show(ui, &mut self.ed, view, self.theme, size, &mut self.editor);
                 for n in &out.notices {
                     self.notify(n);
                 }
@@ -568,7 +593,7 @@ impl eframe::App for MdPad {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("theme", self.theme.name.to_string());
-        storage.set_string("font_size", self.markup.font_size.to_string());
+        storage.set_string("font_size", self.font_size.to_string());
         let recent: Vec<String> = self.recent.iter().map(|p| p.display().to_string()).collect();
         storage.set_string("recent", recent.join("\n"));
     }

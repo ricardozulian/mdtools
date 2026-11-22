@@ -8,7 +8,9 @@
 
 mod app;
 mod fonts;
+mod formatted;
 mod markup;
+mod page;
 mod theme;
 mod widget;
 

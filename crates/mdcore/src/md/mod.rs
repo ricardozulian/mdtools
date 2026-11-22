@@ -6,5 +6,7 @@ pub mod highlight;
 pub mod layout;
 /// CommonMark/GFM parser model used by formatted layout.
 pub mod parse;
+/// Unwrapped display runs of a block, for pixel front ends.
+pub mod runs;
 /// Lightweight YAML/front-matter syntax highlighting.
 pub mod yaml;

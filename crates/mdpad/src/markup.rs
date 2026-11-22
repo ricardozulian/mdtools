@@ -8,15 +8,17 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use eframe::egui::text::{CCursor, LayoutJob, TextFormat};
-use eframe::egui::{Context, FontFamily, FontId, Galley, Stroke, Vec2, vec2};
+use eframe::egui::{
+    Context, CornerRadius, FontFamily, FontId, Galley, Painter, Pos2, Rect, Stroke, Vec2, vec2,
+};
 use mdcore::buffer::TextBuffer;
 use mdcore::geometry::Geometry;
 use mdcore::md::highlight::{self, Hl};
 use mdcore::md::parse::Block;
 use mdcore::md::yaml;
-use unicode_segmentation::UnicodeSegmentation;
 
 use crate::fonts;
+use crate::page::PageView;
 use crate::theme::{PadTheme, hl_style};
 
 /// Galley cache entries kept before the cache is cleared.
@@ -277,14 +279,8 @@ impl MarkupView {
             .map(|(b, _)| b)
             .unwrap_or(line.len());
         // never land inside a grapheme cluster (combining marks, emoji ZWJ)
-        let snapped = line
-            .grapheme_indices(true)
-            .map(|(b, _)| b)
-            .take_while(|b| *b <= byte)
-            .last()
-            .unwrap_or(0);
-        let snapped = if byte == line.len() { byte } else { snapped };
-        buffer.line_start(li) + snapped
+        let start = buffer.line_start(li);
+        crate::formatted::snap_to_grapheme(buffer, start + byte, start, start + line.len())
     }
 
     fn ccursor(ci: usize) -> CCursor {
@@ -374,6 +370,70 @@ impl MarkupView {
     /// Number of logical lines currently indexed.
     pub fn line_count(&self) -> usize {
         self.heights.len()
+    }
+}
+
+impl PageView for MarkupView {
+    fn configure(&mut self, text_width: f32, theme: &PadTheme, yaml: bool, font_size: f32) {
+        MarkupView::configure(self, text_width, theme, yaml, font_size);
+    }
+
+    fn refresh(&mut self, buffer: &TextBuffer, _blocks: &Arc<Vec<Block>>) {
+        MarkupView::refresh(self, buffer);
+    }
+
+    fn row_height(&self) -> f32 {
+        MarkupView::row_height(self)
+    }
+
+    fn set_page_rows(&mut self, rows: usize) {
+        self.page_rows = rows;
+    }
+
+    fn total_height(&mut self) -> f32 {
+        MarkupView::total_height(self)
+    }
+
+    fn item_count(&self) -> usize {
+        self.line_count()
+    }
+
+    fn item_top(&mut self, i: usize) -> f32 {
+        self.line_top(i)
+    }
+
+    fn item_at_y(&mut self, y: f32) -> usize {
+        self.line_at_y(y)
+    }
+
+    fn paint_item(
+        &mut self,
+        buffer: &TextBuffer,
+        i: usize,
+        painter: &Painter,
+        origin: Pos2,
+        sel: Option<&Range<usize>>,
+    ) {
+        let galley = self.galley(buffer, i);
+        let line_origin = origin + vec2(0.0, self.line_top(i));
+        if let Some(s) = sel {
+            for r in self.selection_rects(buffer, i, s) {
+                painter.rect_filled(
+                    r.translate(line_origin.to_vec2()),
+                    CornerRadius::ZERO,
+                    self.theme.selection,
+                );
+            }
+        }
+        painter.galley(line_origin, galley, self.theme.text);
+    }
+
+    fn caret_rect(&mut self, buffer: &TextBuffer, offset: usize) -> Rect {
+        MarkupView::caret_rect(self, buffer, offset)
+    }
+
+    fn offset_at_point(&mut self, buffer: &TextBuffer, p: Vec2) -> usize {
+        MarkupView::offset_at_point(self, buffer, p)
     }
 }
 
@@ -481,6 +541,7 @@ mod tests {
     /// A context with fonts ready, no window needed.
     fn ctx() -> Context {
         let ctx = Context::default();
+        crate::fonts::install(&ctx);
         let mut out = ctx.run_ui(RawInput::default(), |_| {});
         out.textures_delta.clear(); // no renderer in tests
         ctx
