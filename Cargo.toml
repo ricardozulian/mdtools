@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/*"]
+exclude = ["third_party"]
 resolver = "3"
 
 [workspace.package]
@@ -24,3 +25,7 @@ panic = "abort"
 [profile.release-gui]
 inherits = "release"
 opt-level = 3
+
+# glutin 0.32.3 with a WGL pixel-format fix (see third_party/glutin/PATCHED.md)
+[patch.crates-io]
+glutin = { path = "third_party/glutin" }

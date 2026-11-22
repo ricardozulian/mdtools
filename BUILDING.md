@@ -217,16 +217,19 @@ Use the `release-gui` profile, not `--release`: it optimizes for speed
 (text layout) instead of size. Install it the same way as mdperfect, for
 example `cargo install --path crates/mdpad --profile release-gui`.
 
-mdpad draws with wgpu (DirectX 12 on Windows, Metal on macOS, Vulkan or
-OpenGL ES on Linux). The optional OpenGL renderer is smaller, but its
-window library (glutin 0.32.3) fails with some Windows GPU drivers:
+mdpad draws with OpenGL by default (about 6 MB binary, 95 MB RAM). Its
+window library, glutin 0.32.3, is vendored in `third_party/glutin` with a
+one-line fix for Windows GPU drivers that report too many pixel formats
+(see `third_party/glutin/PATCHED.md`). For machines without usable OpenGL,
+for example Windows on ARM, build the wgpu renderer instead (DirectX 12,
+Metal or Vulkan; about 10.5 MB binary, 200 MB RAM):
 
 ```sh
-cargo build --profile release-gui -p mdpad --no-default-features --features glow
+cargo build --profile release-gui -p mdpad --no-default-features --features wgpu
 ```
 
 On Linux, run mdpad in a desktop session with X11 or Wayland and working
-GPU drivers (Vulkan or OpenGL ES 3). File dialogs use the XDG desktop
+OpenGL (ES) 3 drivers. File dialogs use the XDG desktop
 portal (`xdg-desktop-portal`), which desktop environments install by
 default.
 
