@@ -1,0 +1,339 @@
+//! Geometry conformance suite for the editing rules.
+//!
+//! Every front end runs [`editing_suite`] with a factory for its own
+//! formatted-view geometry (terminal cells, GUI pixels). The expected results
+//! are source texts and byte offsets, so they hold for any correct geometry.
+//! Lines are kept short so no case depends on where a view wraps.
+
+use crate::editor::{EditCmd, Editor, Inline, Motion, Notice, ViewMode};
+use crate::geometry::Geometry;
+
+/// Creates a fresh formatted-view geometry for one test case.
+pub type GeometryFactory<'a> = &'a mut dyn FnMut() -> Box<dyn Geometry>;
+
+struct Case<'a> {
+    name: &'static str,
+    ed: Editor,
+    geo: Box<dyn Geometry + 'a>,
+}
+
+impl Case<'_> {
+    fn run(&mut self, cmd: EditCmd) -> crate::editor::Outcome {
+        self.ed.exec(cmd, self.geo.as_mut())
+    }
+
+    fn text(&self) -> &str {
+        self.ed.buffer.text()
+    }
+
+    fn mv(&mut self, motion: Motion) {
+        self.run(EditCmd::Move {
+            motion,
+            select: false,
+        });
+    }
+
+    fn expect_text(&self, want: &str) {
+        assert_eq!(self.text(), want, "[{}] buffer text", self.name);
+    }
+
+    fn expect_cursor(&self, want: usize) {
+        assert_eq!(self.ed.cursor, want, "[{}] cursor", self.name);
+    }
+}
+
+fn case<'a>(name: &'static str, src: &str, make: GeometryFactory<'a>) -> Case<'a> {
+    let mut ed = Editor::from_text(src);
+    ed.view = ViewMode::Formatted;
+    Case {
+        name,
+        ed,
+        geo: make(),
+    }
+}
+
+/// Runs every formatted-view rule case against geometries from `make`.
+/// Panics with the case name on the first failure.
+pub fn editing_suite(make: GeometryFactory<'_>) {
+    // ---------------------------------------------------- typing and the boundary rule
+    {
+        let src = "a **bold** c\n";
+        let mut c = case("typing at end of bold run stays bold", src, make);
+        c.ed.cursor = src.find("bold").unwrap() + 4;
+        c.run(EditCmd::Insert("X".into()));
+        c.expect_text("a **boldX** c\n");
+    }
+    {
+        let src = "a **bold** c\n";
+        let mut c = case("typing at start of bold run is plain", src, make);
+        c.ed.cursor = src.find("**").unwrap();
+        c.run(EditCmd::Insert("Y".into()));
+        c.expect_text("a Y**bold** c\n");
+    }
+    {
+        let mut c = case("typing into an empty document", "", make);
+        c.run(EditCmd::Insert("h".into()));
+        c.run(EditCmd::Insert("i".into()));
+        c.expect_text("hi");
+    }
+    {
+        let mut c = case("typing replaces the selection", "hello world\n", make);
+        c.ed.anchor = Some(0);
+        c.ed.cursor = 5;
+        c.run(EditCmd::Insert("X".into()));
+        c.expect_text("X world\n");
+    }
+    {
+        let mut c = case("paste normalizes CRLF", "", make);
+        c.run(EditCmd::Paste("a\r\nb".into()));
+        c.expect_text("a\nb");
+    }
+
+    // ---------------------------------------------------- Enter
+    {
+        let mut c = case("Enter in a paragraph starts a new paragraph", "hello world\n", make);
+        c.ed.cursor = 5;
+        c.run(EditCmd::Enter);
+        c.expect_text("hello\n\n world\n");
+    }
+    {
+        let mut c = case("Enter continues a list; Enter on an empty item exits", "- one\n- two\n", make);
+        c.ed.cursor = 5;
+        c.run(EditCmd::Enter);
+        c.expect_text("- one\n- \n- two\n");
+        c.expect_cursor(8);
+        c.run(EditCmd::Enter);
+        c.expect_text("- one\n\n- two\n");
+    }
+    {
+        let mut c = case("Enter keeps the literal ordered marker", "1. one\n", make);
+        c.ed.cursor = 6;
+        c.run(EditCmd::Enter);
+        c.expect_text("1. one\n1. \n");
+    }
+    {
+        let mut c = case("Enter in a task item adds an empty box", "- [ ] a\n", make);
+        c.ed.cursor = 7;
+        c.run(EditCmd::Enter);
+        c.expect_text("- [ ] a\n- [ ] \n");
+    }
+    {
+        let src = "> quoted text\n";
+        let mut c = case("Enter continues a quote", src, make);
+        c.ed.cursor = src.len() - 1;
+        c.run(EditCmd::Enter);
+        c.expect_text("> quoted text\n> \n");
+    }
+
+    // ---------------------------------------------------- Backspace / Delete
+    {
+        let src = "a **bold** c\n";
+        let mut c = case("Backspace removes the visible grapheme, not delimiters", src, make);
+        c.ed.cursor = src.find("bold").unwrap() + 4;
+        c.run(EditCmd::Backspace);
+        c.expect_text("a **bol** c\n");
+    }
+    {
+        let src = "a **bold** c\n";
+        let mut c = case("Delete removes the visible grapheme, not delimiters", src, make);
+        c.ed.cursor = src.find("**").unwrap();
+        c.run(EditCmd::Delete);
+        c.expect_text("a **old** c\n");
+    }
+    {
+        let mut c = case("Backspace at a paragraph start joins blocks", "para one\n\npara two\n", make);
+        c.ed.cursor = 10;
+        c.run(EditCmd::Backspace);
+        c.expect_text("para onepara two\n");
+        c.expect_cursor(8);
+    }
+    {
+        let mut c = case("Delete at a paragraph end joins blocks", "para one\n\npara two\n", make);
+        c.ed.cursor = 8;
+        c.run(EditCmd::Delete);
+        c.expect_text("para onepara two\n");
+        c.expect_cursor(8);
+    }
+    {
+        let mut c = case("Backspace at an item start removes the marker", "- one\n- two\n", make);
+        c.ed.cursor = 8;
+        c.run(EditCmd::Backspace);
+        c.expect_text("- one\ntwo\n");
+    }
+    {
+        let mut c = case("Backspace at a quote start strips one level", "> q\n", make);
+        c.ed.cursor = 2;
+        c.run(EditCmd::Backspace);
+        c.expect_text("q\n");
+    }
+
+    // ---------------------------------------------------- Tab
+    {
+        let mut c = case("Tab outside code is refused", "text\n", make);
+        c.ed.cursor = 2;
+        let out = c.run(EditCmd::Tab);
+        c.expect_text("text\n");
+        assert_eq!(out.notice, Some(Notice::TabOnlyInCode), "[{}]", c.name);
+    }
+    {
+        let src = "```\ncode\n```\n";
+        let mut c = case("Tab in a code block indents", src, make);
+        c.ed.cursor = src.find("code").unwrap();
+        c.run(EditCmd::Tab);
+        c.expect_text("```\n    code\n```\n");
+    }
+
+    // ---------------------------------------------------- read-only regions
+    {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut c = case("tables are read-only for typing and deletion", src, make);
+        c.ed.cursor = 2;
+        let out = c.run(EditCmd::Insert("x".into()));
+        assert_eq!(out.notice, Some(Notice::ReadOnlyHere), "[{}]", c.name);
+        c.run(EditCmd::Backspace);
+        c.run(EditCmd::Delete);
+        c.run(EditCmd::Enter);
+        c.expect_text(src);
+    }
+    {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut c = case("tables are read-only for format and insert commands", src, make);
+        for cmd in [
+            EditCmd::InsertRule,
+            EditCmd::InsertCodeBlock,
+            EditCmd::InsertTree,
+            EditCmd::InsertTable { cols: 2, rows: 2 },
+            EditCmd::InsertLink,
+            EditCmd::InsertGlyph("─".into()),
+            EditCmd::Heading(1),
+            EditCmd::Inline(Inline::Bold),
+        ] {
+            c.ed.anchor = None;
+            c.ed.cursor = 2;
+            c.run(cmd);
+            c.expect_text(src);
+        }
+        c.ed.anchor = Some(2);
+        c.ed.cursor = 6;
+        c.run(EditCmd::SelectionToTree);
+        c.run(EditCmd::Cut);
+        c.expect_text(src);
+    }
+
+    // ---------------------------------------------------- formatting in the formatted view
+    {
+        let mut c = case("bold toggles twice back to the source", "**hello** world", make);
+        c.ed.anchor = Some(0); // canonical left edge of the run
+        c.ed.cursor = 7;
+        c.run(EditCmd::Inline(Inline::Bold));
+        c.expect_text("hello world");
+        c.run(EditCmd::Inline(Inline::Bold));
+        c.expect_text("**hello** world");
+    }
+    {
+        let mut c = case("heading set and removed", "title\n", make);
+        c.ed.cursor = 2;
+        c.run(EditCmd::Heading(2));
+        c.expect_text("## title\n");
+        c.run(EditCmd::Heading(0));
+        c.expect_text("title\n");
+    }
+
+    // ---------------------------------------------------- caret movement
+    {
+        let src = "a **b** c\n";
+        let mut c = case("caret never stops inside concealed delimiters", src, make);
+        let mut seen = vec![0];
+        for _ in 0..12 {
+            let before = c.ed.cursor;
+            c.mv(Motion::Right);
+            if c.ed.cursor == before {
+                break;
+            }
+            seen.push(c.ed.cursor);
+        }
+        assert!(
+            !seen.contains(&3) && !seen.contains(&6),
+            "[{}] stops: {seen:?}",
+            c.name
+        );
+        for _ in 0..seen.len() {
+            c.mv(Motion::Left);
+        }
+        c.expect_cursor(0);
+    }
+    {
+        let src = "above\n\nbelow\n";
+        let mut c = case("Up skips the blank line between paragraphs", src, make);
+        c.ed.cursor = src.find("below").unwrap();
+        c.mv(Motion::Up);
+        c.expect_cursor(src.find("above").unwrap());
+    }
+    {
+        let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let mut c = case("Down skips the table header separator", src, make);
+        c.ed.cursor = src.find('a').unwrap();
+        c.mv(Motion::Down);
+        c.expect_cursor(src.find('1').unwrap());
+    }
+    {
+        let mut c = case("Home and End go to the row edges", "hello world\n", make);
+        c.ed.cursor = 3;
+        c.mv(Motion::End);
+        c.expect_cursor(11);
+        c.mv(Motion::Home);
+        c.expect_cursor(0);
+    }
+    {
+        let mut c = case("word motion", "one two three\n", make);
+        c.mv(Motion::WordRight);
+        c.expect_cursor(4);
+        c.mv(Motion::WordRight);
+        c.expect_cursor(8);
+        c.mv(Motion::WordLeft);
+        c.expect_cursor(4);
+    }
+
+    // ---------------------------------------------------- undo and copy
+    {
+        let mut c = case("undo works across a view toggle", "plain text\n", make);
+        c.ed.cursor = 5;
+        c.run(EditCmd::Insert("X".into()));
+        c.expect_text("plainX text\n");
+        c.run(EditCmd::ToggleView);
+        c.run(EditCmd::Undo);
+        c.expect_text("plain text\n");
+        c.expect_cursor(5);
+    }
+    {
+        let src = "- some **bold** text\n";
+        let mut c = case("formatted copy gives clean text", src, make);
+        c.ed.anchor = Some(0);
+        c.ed.cursor = src.len() - 1;
+        let out = c.run(EditCmd::Copy);
+        assert_eq!(
+            out.clipboard.as_deref(),
+            Some("• some bold text"),
+            "[{}]",
+            c.name
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::cells::CellView;
+
+    #[test]
+    fn cell_geometry_passes_the_editing_suite() {
+        for width in [40u16, 80, 120] {
+            editing_suite(&mut || {
+                let mut v = CellView::new();
+                v.width = width;
+                v.page_rows = 10;
+                Box::new(v)
+            });
+        }
+    }
+}

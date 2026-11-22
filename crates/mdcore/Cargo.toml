@@ -6,6 +6,11 @@ license.workspace = true
 description = "Shared Markdown editing core for mdperfect (TUI) and mdpad (GUI)"
 publish = false
 
+[features]
+# Exposes mdcore::testkit so front ends can run the editing suite against
+# their own geometry.
+testkit = []
+
 [dependencies]
 pulldown-cmark.workspace = true
 unicode-segmentation.workspace = true
