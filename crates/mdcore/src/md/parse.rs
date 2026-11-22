@@ -131,11 +131,40 @@ pub struct Block {
 }
 
 /// Returns the CommonMark/GFM extensions enabled by mdperfect.
+///
+/// pulldown-cmark's YAML metadata option is deliberately off: it accepts a
+/// `---` … `---` pair anywhere in the document, so the text between two
+/// horizontal rules turned into "front matter". [`front_matter`] detects
+/// real front matter (document start only) instead.
 pub fn options() -> Options {
-    Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
+}
+
+/// YAML front matter at the very start of `src`: a `---` line, at least
+/// one non-blank line, then a `---` or `...` line. Returns the block range
+/// (opening line start to the end of the closing delimiter) and the
+/// content range (between the delimiter lines, with its newlines).
+pub fn front_matter(src: &str) -> Option<(Range<usize>, Range<usize>)> {
+    let first_end = src.find('\n')?;
+    if src[..first_end].trim_end() != "---" {
+        return None;
+    }
+    let content_start = first_end + 1;
+    let mut pos = content_start;
+    for (i, line) in src[content_start..].split_inclusive('\n').enumerate() {
+        let l = line.trim_end_matches('\n').trim_end();
+        if i == 0 && l.is_empty() {
+            return None; // "---" followed by a blank line is a rule
+        }
+        if i > 0 && (l == "---" || l == "...") {
+            return Some((0..pos + l.len(), content_start..pos));
+        }
+        if i == 0 && (l == "---" || l == "...") {
+            return None;
+        }
+        pos += line.len();
+    }
+    None
 }
 
 /// The literal list marker ("- ", "12. ") at a source offset.
@@ -279,8 +308,12 @@ impl<'a> Builder<'a> {
         cur.spans.push(span);
     }
 
-    fn build(mut self) -> Vec<Block> {
-        let parser = Parser::new_ext(self.src, options());
+    fn build(self) -> Vec<Block> {
+        self.build_with(options())
+    }
+
+    fn build_with(mut self, opts: Options) -> Vec<Block> {
+        let parser = Parser::new_ext(self.src, opts);
         for (event, range) in parser.into_offset_iter() {
             self.event(event, range);
         }
@@ -522,7 +555,64 @@ impl<'a> Builder<'a> {
 
 /// Parses Markdown into source-mapped display blocks.
 pub fn parse(src: &str) -> Vec<Block> {
-    Builder::new(src).build()
+    match front_matter(src) {
+        Some((block, content)) => {
+            let mut blocks = vec![Block {
+                kind: BlockKind::Metadata,
+                quote_depth: 0,
+                list: None,
+                range: block.clone(),
+                spans: vec![Span {
+                    text: SpanText::Verbatim,
+                    flags: 0,
+                    range: content,
+                }],
+            }];
+            blocks.extend(parse_region(src, block.end..src.len()));
+            blocks
+        }
+        None => Builder::new(src).build(),
+    }
+}
+
+/// Parses only `src[range]` as a stand-alone document (no front matter)
+/// and returns blocks with offsets into the whole `src`.
+pub fn parse_region(src: &str, range: Range<usize>) -> Vec<Block> {
+    let mut blocks = Builder::new(&src[range.clone()]).build_with(options());
+    shift_blocks(&mut blocks, range.start as isize);
+    blocks
+}
+
+fn shift_range(r: &mut Range<usize>, delta: isize) {
+    r.start = (r.start as isize + delta) as usize;
+    r.end = (r.end as isize + delta) as usize;
+}
+
+fn shift_spans(spans: &mut [Span], delta: isize) {
+    for s in spans {
+        shift_range(&mut s.range, delta);
+    }
+}
+
+/// Moves every source offset in `blocks` by `delta` bytes.
+pub fn shift_blocks(blocks: &mut [Block], delta: isize) {
+    if delta == 0 {
+        return;
+    }
+    for b in blocks {
+        shift_range(&mut b.range, delta);
+        shift_spans(&mut b.spans, delta);
+        if let BlockKind::Table { head, rows, .. } = &mut b.kind {
+            for cell in head.iter_mut() {
+                shift_spans(cell, delta);
+            }
+            for row in rows.iter_mut() {
+                for cell in row.iter_mut() {
+                    shift_spans(cell, delta);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

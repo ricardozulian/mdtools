@@ -1,12 +1,11 @@
 //! What the editor widget needs from a view (markup or formatted).
 
 use std::ops::Range;
-use std::sync::Arc;
 
 use eframe::egui::{Painter, Pos2, Rect, Vec2};
 use mdcore::buffer::TextBuffer;
 use mdcore::geometry::Geometry;
-use mdcore::md::parse::Block;
+use mdcore::md::model::DocBlocks;
 
 use crate::theme::PadTheme;
 
@@ -17,7 +16,7 @@ pub trait PageView: Geometry {
     /// Changes the inputs that affect every item's layout.
     fn configure(&mut self, text_width: f32, theme: &PadTheme, yaml: bool, font_size: f32);
     /// Brings the item index up to date with the buffer.
-    fn refresh(&mut self, buffer: &TextBuffer, blocks: &Arc<Vec<Block>>);
+    fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks);
     /// Height of one body text row.
     fn row_height(&self) -> f32;
     /// Sets the rows in one page (PageUp/PageDown).

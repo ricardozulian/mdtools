@@ -4,10 +4,9 @@
 //! its own layout.
 
 use std::ops::Range;
-use std::sync::Arc;
 
 use crate::buffer::TextBuffer;
-use crate::md::parse::Block;
+use crate::md::model::DocBlocks;
 
 /// Terminal-cell geometries (formatted and markup) and column helpers.
 pub mod cells;
@@ -22,8 +21,9 @@ pub mod cells;
 /// The horizontal unit of `caret_x`/`goal_x` belongs to the geometry
 /// (terminal cells, logical pixels); the editor only stores and returns it.
 pub trait Geometry {
-    /// Brings the geometry up to date with this buffer and its parsed blocks.
-    fn sync(&mut self, buffer: &TextBuffer, blocks: &Arc<Vec<Block>>);
+    /// Brings the geometry up to date with this buffer and its parsed blocks
+    /// (doc.splice says which blocks changed since the previous version).
+    fn sync(&mut self, buffer: &TextBuffer, doc: &DocBlocks);
     /// Canonical reachable caret position for `offset` (concealed syntax
     /// resolves by the boundary rule). Identity in markup geometries.
     fn snap(&mut self, buffer: &TextBuffer, offset: usize) -> usize;

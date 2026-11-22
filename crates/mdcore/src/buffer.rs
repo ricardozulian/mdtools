@@ -29,6 +29,21 @@ pub struct Edit {
     pub inserted: String,
 }
 
+/// One text change: `start`, bytes removed, bytes inserted (in the text
+/// as it was right before the change).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    /// Byte offset of the change.
+    pub start: usize,
+    /// Bytes removed at `start`.
+    pub removed: usize,
+    /// Bytes inserted at `start`.
+    pub inserted: usize,
+}
+
+/// Change-log entries kept before the log reports an overflow.
+const CHANGE_LOG_LIMIT: usize = 64;
+
 /// The document: one contiguous UTF-8 string (LF line endings only)
 /// plus a line index. Byte offsets are the universal position type;
 /// every view derives its own coordinates from them.
@@ -36,6 +51,9 @@ pub struct TextBuffer {
     text: String,
     line_starts: Vec<usize>,
     version: u64,
+    /// Changes since the version in `log_base`; `None` = overflowed.
+    log: Option<Vec<Change>>,
+    log_base: u64,
 }
 
 impl Default for TextBuffer {
@@ -59,7 +77,10 @@ impl TextBuffer {
             text,
             line_starts: Vec::new(),
             version: next_version(),
+            log: Some(Vec::new()),
+            log_base: 0,
         };
+        b.log_base = b.version;
         b.rebuild_lines();
         b
     }
@@ -137,12 +158,67 @@ impl TextBuffer {
         let removed = self.text[range.clone()].to_string();
         self.text.replace_range(range.clone(), text);
         self.version = next_version();
-        self.rebuild_lines();
+        self.splice_lines(range.clone(), text);
+        if let Some(log) = &mut self.log {
+            if log.len() < CHANGE_LOG_LIMIT {
+                log.push(Change {
+                    start: range.start,
+                    removed: range.len(),
+                    inserted: text.len(),
+                });
+            } else {
+                self.log = None;
+            }
+        }
         Edit {
             start: range.start,
             removed,
             inserted: text.to_string(),
         }
+    }
+
+    /// Updates the line index for a replacement of `old` by `text` (already
+    /// applied to `self.text`): drop the starts inside the old range, add
+    /// the new ones, shift the rest. O(lines after the edit), no text scan.
+    fn splice_lines(&mut self, old: Range<usize>, text: &str) {
+        let delta = text.len() as isize - old.len() as isize;
+        // line starts strictly inside (old.start, old.end] came from removed newlines
+        let first = self.line_starts.partition_point(|&s| s <= old.start);
+        let last = self.line_starts.partition_point(|&s| s <= old.end);
+        let new_starts = text
+            .bytes()
+            .enumerate()
+            .filter(|(_, b)| *b == b'\n')
+            .map(|(i, _)| old.start + i + 1);
+        let tail: Vec<usize> = self.line_starts[last..]
+            .iter()
+            .map(|&s| (s as isize + delta) as usize)
+            .collect();
+        self.line_starts.truncate(first);
+        self.line_starts.extend(new_starts);
+        self.line_starts.extend(tail);
+        #[cfg(test)]
+        {
+            let mut full = vec![0];
+            full.extend(
+                self.text
+                    .bytes()
+                    .enumerate()
+                    .filter(|(_, b)| *b == b'\n')
+                    .map(|(i, _)| i + 1),
+            );
+            assert_eq!(full, self.line_starts, "incremental line index diverged");
+        }
+    }
+
+    /// The changes since buffer version `since`, oldest first, or `None`
+    /// when they are not known (other version, or too many changes).
+    /// Taking the log resets it to start at the current version.
+    pub fn take_changes(&mut self, since: u64) -> Option<Vec<Change>> {
+        let ok = self.log_base == since;
+        let log = self.log.replace(Vec::new());
+        self.log_base = self.version;
+        if ok { log } else { None }
     }
 
     /// Returns the previous extended-grapheme boundary at or before `offset`.

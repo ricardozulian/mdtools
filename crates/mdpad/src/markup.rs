@@ -14,6 +14,7 @@ use eframe::egui::{
 use mdcore::buffer::TextBuffer;
 use mdcore::geometry::Geometry;
 use mdcore::md::highlight::{self, Hl};
+use mdcore::md::model::DocBlocks;
 use mdcore::md::parse::Block;
 use mdcore::md::yaml;
 
@@ -23,6 +24,10 @@ use crate::theme::{PadTheme, hl_style};
 
 /// Galley cache entries kept before the cache is cleared.
 const CACHE_LIMIT: usize = 6000;
+
+/// Lines highlighted around a requested line (before / after it).
+const HL_BEFORE: usize = 80;
+const HL_AFTER: usize = 240;
 
 /// The markup view's layout state and caches.
 pub struct MarkupView {
@@ -34,12 +39,16 @@ pub struct MarkupView {
     theme: PadTheme,
     yaml: bool,
     version: u64,
-    /// Highlight runs per line, relative to the line start.
-    line_hl: Vec<Vec<(Range<usize>, Hl)>>,
-    line_keys: Vec<u64>,
+    /// Line heights (measured or estimated) and their prefix sums.
     heights: Vec<f32>,
     prefix: Vec<f32>,
     prefix_dirty: bool,
+    /// Parsed blocks, used to cut highlight windows at safe boundaries.
+    blocks: Arc<Vec<Block>>,
+    /// Highlight runs (relative to line start) for the lines in `hl_window`.
+    hl_window: Range<usize>,
+    hl_lines: Vec<Vec<(Range<usize>, Hl)>>,
+    hl_version: u64,
     cache: HashMap<u64, Arc<Galley>>,
     /// Rows per page, set from the viewport height.
     pub page_rows: usize,
@@ -55,11 +64,13 @@ impl MarkupView {
             theme: crate::theme::LIGHT,
             yaml: false,
             version: u64::MAX,
-            line_hl: Vec::new(),
-            line_keys: Vec::new(),
             heights: Vec::new(),
             prefix: vec![0.0],
             prefix_dirty: false,
+            blocks: Arc::new(Vec::new()),
+            hl_window: 0..0,
+            hl_lines: Vec::new(),
+            hl_version: u64::MAX,
             cache: HashMap::new(),
             page_rows: 20,
         }
@@ -96,52 +107,120 @@ impl MarkupView {
         self.ctx.fonts_mut(|f| f.row_height(&font))
     }
 
-    /// Rebuilds the per-line index when the buffer changed.
+    fn estimate(&self, line: &str, row_h: f32) -> f32 {
+        let per_row = (self.wrap_width / (self.font_size * 0.6)).max(1.0);
+        row_h * (line.chars().count() as f32 / per_row).ceil().max(1.0)
+    }
+
+    /// Rebuilds the per-line index from scratch (estimated heights).
     pub fn refresh(&mut self, buffer: &TextBuffer) {
         if self.version == buffer.version() {
             return;
         }
         self.version = buffer.version();
-        let src = buffer.text();
+        let row_h = self.row_height();
+        self.heights = (0..buffer.line_count())
+            .map(|li| self.estimate(buffer.line(li), row_h))
+            .collect();
+        self.prefix_dirty = true;
+        self.hl_version = u64::MAX;
+    }
+
+    /// Updates the line index after an edit: only the lines the change
+    /// touched get new (estimated) heights; all others keep theirs.
+    pub fn refresh_doc(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
+        if self.version == buffer.version() {
+            return;
+        }
+        self.blocks = Arc::clone(&doc.blocks);
+        if let Some((from, ch)) = doc.change
+            && from == self.version
+        {
+            let n0 = buffer.line_of(ch.start.min(buffer.len()));
+            let n1 = buffer.line_of((ch.start + ch.inserted).min(buffer.len()));
+            let added = buffer.line_count() as isize - self.heights.len() as isize;
+            let old_count = (n1 - n0 + 1) as isize - added;
+            if old_count >= 1 && n0 + old_count as usize <= self.heights.len() {
+                let row_h = self.row_height();
+                let fresh: Vec<f32> = (n0..=n1)
+                    .map(|li| self.estimate(buffer.line(li), row_h))
+                    .collect();
+                self.heights.splice(n0..n0 + old_count as usize, fresh);
+                self.prefix_dirty = true;
+                self.version = buffer.version();
+                self.hl_version = u64::MAX;
+                return;
+            }
+        }
+        self.refresh(buffer);
+    }
+
+    /// Highlights the window of lines around `li` (cut at safe block
+    /// boundaries so it matches a whole-document pass).
+    fn ensure_hl(&mut self, buffer: &TextBuffer, li: usize) {
+        if self.hl_version == self.version && self.hl_window.contains(&li) {
+            return;
+        }
+        let first = li.saturating_sub(HL_BEFORE);
+        let last = (li + HL_AFTER).min(buffer.line_count() - 1);
+        let mut start = buffer.line_start(first);
+        let mut end = buffer.line_range(last).end;
+        if !self.yaml {
+            // widen to top-level blocks that follow a blank line
+            let safe = |b: &Block, src: &str| {
+                b.quote_depth == 0
+                    && b.list.is_none()
+                    && (b.range.start == 0 || src[..b.range.start].ends_with("\n\n"))
+            };
+            let src = buffer.text();
+            let bi = self.blocks.partition_point(|b| b.range.start <= start);
+            start = self.blocks[..bi]
+                .iter()
+                .rev()
+                .find(|b| safe(b, src))
+                .map(|b| b.range.start)
+                .unwrap_or(0);
+            let bj = self.blocks.partition_point(|b| b.range.start <= end);
+            end = self.blocks[bj..]
+                .iter()
+                .find(|b| safe(b, src))
+                .map(|b| b.range.start)
+                .unwrap_or(src.len());
+        }
         let hls = if self.yaml {
-            yaml::yaml_highlights(src, 0..src.len())
+            yaml::yaml_highlights(buffer.text(), start..end)
         } else {
-            highlight::highlights(src)
+            highlight::highlights_range(buffer.text(), start..end)
         };
-        let n = buffer.line_count();
-        self.line_hl = vec![Vec::new(); n];
+        let w0 = buffer.line_of(start);
+        // `end` is exclusive: a window ending at a line start stops on the
+        // line before it (the document's last line always belongs to it)
+        let w1 = if end >= buffer.len() {
+            buffer.line_count() - 1
+        } else {
+            buffer.line_of(end.saturating_sub(1).max(start))
+        };
+        self.hl_lines = vec![Vec::new(); w1 - w0 + 1];
         for (r, hl) in hls {
-            let first = buffer.line_of(r.start);
-            let last = buffer.line_of(r.end.max(r.start));
-            for li in first..=last.min(n - 1) {
-                let lr = buffer.line_range(li);
+            let a = buffer.line_of(r.start).max(w0);
+            let b = buffer.line_of(r.end.max(r.start)).min(w1);
+            for l in a..=b {
+                let lr = buffer.line_range(l);
                 let s = r.start.max(lr.start);
                 let e = r.end.min(lr.end);
                 if s < e {
-                    self.line_hl[li].push((s - lr.start..e - lr.start, hl));
+                    self.hl_lines[l - w0].push((s - lr.start..e - lr.start, hl));
                 }
             }
         }
-        let row_h = self.row_height();
-        let char_w = self.font_size * 0.6;
-        let per_row = (self.wrap_width / char_w).max(1.0);
-        self.line_keys = (0..n).map(|li| self.key(buffer.line(li), li)).collect();
-        self.heights = (0..n)
-            .map(|li| match self.cache.get(&self.line_keys[li]) {
-                Some(g) => g.size().y,
-                None => {
-                    let chars = buffer.line(li).chars().count() as f32;
-                    row_h * (chars / per_row).ceil().max(1.0)
-                }
-            })
-            .collect();
-        self.prefix_dirty = true;
+        self.hl_window = w0..w1 + 1;
+        self.hl_version = self.version;
     }
 
-    fn key(&self, text: &str, li: usize) -> u64 {
+    fn key(&self, text: &str, hls: &[(Range<usize>, Hl)]) -> u64 {
         let mut h = DefaultHasher::new();
         text.hash(&mut h);
-        for (r, hl) in &self.line_hl[li] {
+        for (r, hl) in hls {
             r.hash(&mut h);
             (*hl as u8).hash(&mut h);
         }
@@ -188,22 +267,29 @@ impl MarkupView {
 
     /// The laid-out galley of line `li` (cached by content).
     pub fn galley(&mut self, buffer: &TextBuffer, li: usize) -> Arc<Galley> {
-        let key = self.line_keys[li];
+        self.ensure_hl(buffer, li);
+        let hls = &self.hl_lines[li - self.hl_window.start];
+        let key = self.key(buffer.line(li), hls);
         if let Some(g) = self.cache.get(&key) {
-            return Arc::clone(g);
+            let g = Arc::clone(g);
+            self.set_height(li, g.size().y);
+            return g;
         }
-        let job = self.job(buffer.line(li), &self.line_hl[li]);
+        let job = self.job(buffer.line(li), hls);
         let galley = self.ctx.fonts_mut(|f| f.layout_job(job));
         if self.cache.len() >= CACHE_LIMIT {
             self.cache.clear();
         }
         self.cache.insert(key, Arc::clone(&galley));
-        let h = galley.size().y;
+        self.set_height(li, galley.size().y);
+        galley
+    }
+
+    fn set_height(&mut self, li: usize, h: f32) {
         if (self.heights[li] - h).abs() > 0.01 {
             self.heights[li] = h;
             self.prefix_dirty = true;
         }
-        galley
     }
 
     fn job(&self, line: &str, hls: &[(Range<usize>, Hl)]) -> LayoutJob {
@@ -378,8 +464,8 @@ impl PageView for MarkupView {
         MarkupView::configure(self, text_width, theme, yaml, font_size);
     }
 
-    fn refresh(&mut self, buffer: &TextBuffer, _blocks: &Arc<Vec<Block>>) {
-        MarkupView::refresh(self, buffer);
+    fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
+        MarkupView::refresh_doc(self, buffer, doc);
     }
 
     fn row_height(&self) -> f32 {
@@ -438,8 +524,8 @@ impl PageView for MarkupView {
 }
 
 impl Geometry for MarkupView {
-    fn sync(&mut self, buffer: &TextBuffer, _blocks: &Arc<Vec<Block>>) {
-        self.refresh(buffer);
+    fn sync(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
+        self.refresh_doc(buffer, doc);
     }
 
     fn snap(&mut self, _buffer: &TextBuffer, offset: usize) -> usize {
@@ -624,6 +710,77 @@ mod tests {
         assert!(end > 2 && end < long.len(), "End stops at the wrap, got {end}");
         mv(&mut ed, &mut v, Motion::Home);
         assert_eq!(ed.cursor, 0);
+    }
+
+    /// Keystroke latency of the markup view on a 1 MB document. Run with
+    /// `cargo test -p mdpad --profile release-gui -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn perf_markup_keystroke_on_1mb() {
+        use std::time::Instant;
+        let ctx = ctx();
+        let mut ed = Editor::from_text(&crate::formatted::tests::big_doc());
+        let mut v = view(&ctx, 700.0);
+        v.refresh(&ed.buffer);
+        ed.cursor = ed.buffer.len() / 2;
+        while !ed.buffer.text().is_char_boundary(ed.cursor) {
+            ed.cursor -= 1;
+        }
+        let mut times = Vec::new();
+        for _ in 0..30 {
+            let t = Instant::now();
+            ed.exec(EditCmd::Insert("x".into()), &mut v);
+            let doc = ed.doc();
+            v.refresh_doc(&ed.buffer, &doc);
+            let r = v.caret_rect(&ed.buffer, ed.cursor);
+            let first = v.line_at_y((r.min.y - 400.0).max(0.0));
+            let last = v.line_at_y(r.max.y + 400.0);
+            for li in first..=last {
+                v.galley(&ed.buffer, li);
+            }
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        eprintln!(
+            "markup 1 MB keystroke: p50 {:.2} ms, max {:.2} ms",
+            times[times.len() / 2],
+            times[times.len() - 1]
+        );
+    }
+
+    #[test]
+    fn windowed_highlights_match_a_whole_document_pass() {
+        let ctx = ctx();
+        let src = "# H\n\npara **b**\n\n```\nlet x = 1;\n```\n\n- a\n- b\n\n> q *i*\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n".repeat(40);
+        let mut ed = Editor::from_text(&src);
+        let doc = ed.doc();
+        let buf = &ed.buffer;
+        let mut v = view(&ctx, 600.0);
+        v.refresh_doc(buf, &doc);
+        // whole-document highlights, split per line like the view does
+        let full = highlight::highlights(buf.text());
+        let per_line = |li: usize| -> Vec<(Range<usize>, Hl)> {
+            let lr = buf.line_range(li);
+            full.iter()
+                .filter_map(|(r, h)| {
+                    let s = r.start.max(lr.start);
+                    let e = r.end.min(lr.end);
+                    (s < e).then(|| (s - lr.start..e - lr.start, *h))
+                })
+                .collect()
+        };
+        for li in [0, 5, 137, 400, buf.line_count() - 1] {
+            v.ensure_hl(buf, li);
+            for l in v.hl_window.clone() {
+                assert_eq!(
+                    v.hl_lines[l - v.hl_window.start],
+                    per_line(l),
+                    "line {l} {:?} window {:?}",
+                    buf.line(l),
+                    v.hl_window
+                );
+            }
+        }
     }
 
     #[test]

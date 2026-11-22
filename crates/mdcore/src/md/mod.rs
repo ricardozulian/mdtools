@@ -4,6 +4,8 @@
 pub mod highlight;
 /// Formatted-view visual layout and bidirectional source mapping.
 pub mod layout;
+/// Incremental block model (re-parses only around edits).
+pub mod model;
 /// CommonMark/GFM parser model used by formatted layout.
 pub mod parse;
 /// Unwrapped display runs of a block, for pixel front ends.

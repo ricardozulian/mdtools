@@ -12,6 +12,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::buffer::TextBuffer;
 use crate::geometry::Geometry;
 use crate::md::layout::{self, Layout};
+use crate::md::model::DocBlocks;
 use crate::md::parse::{self, Block};
 
 /// Tab stop width of the cell-based markup view.
@@ -146,9 +147,9 @@ impl CellView {
 }
 
 impl Geometry for CellView {
-    fn sync(&mut self, buffer: &TextBuffer, blocks: &Arc<Vec<Block>>) {
+    fn sync(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
         let width = self.width;
-        self.ensure_with(buffer, blocks, width);
+        self.ensure_with(buffer, &doc.blocks, width);
     }
 
     fn snap(&mut self, buffer: &TextBuffer, offset: usize) -> usize {
@@ -230,7 +231,7 @@ pub struct CellMarkup {
 }
 
 impl Geometry for CellMarkup {
-    fn sync(&mut self, _buffer: &TextBuffer, _blocks: &Arc<Vec<Block>>) {}
+    fn sync(&mut self, _buffer: &TextBuffer, _doc: &DocBlocks) {}
 
     fn snap(&mut self, _buffer: &TextBuffer, offset: usize) -> usize {
         offset

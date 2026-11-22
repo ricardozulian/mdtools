@@ -10,7 +10,7 @@ use crate::md::parse::{Block, BlockKind};
 impl Editor {
     /// Last block whose range contains `off` (inclusive end).
     fn block_containing(&self, off: usize) -> Option<&Block> {
-        self.model
+        self.cur
             .iter()
             .rev()
             .find(|b| b.range.start <= off && off <= b.range.end)
@@ -27,7 +27,7 @@ impl Editor {
 
     /// False when `sel` touches a table or HTML block.
     pub(super) fn fmt_sel_editable(&self, sel: &Range<usize>) -> bool {
-        !self.model.iter().any(|b| {
+        !self.cur.iter().any(|b| {
             b.range.start < sel.end
                 && sel.start < b.range.end
                 && matches!(b.kind, BlockKind::Table { .. } | BlockKind::Html)

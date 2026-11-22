@@ -19,7 +19,8 @@ use std::sync::Arc;
 use crate::buffer::TextBuffer;
 use crate::geometry::Geometry;
 use crate::history::History;
-use crate::md::parse::{self, Block};
+use crate::md::model::{DocBlocks, DocModel};
+use crate::md::parse::Block;
 
 mod clean;
 mod format;
@@ -278,8 +279,9 @@ pub struct Editor {
     pub last_search: Option<(String, bool)>,
     /// Most recent replacement text.
     pub last_replace: String,
-    model: Arc<Vec<Block>>,
-    model_version: u64,
+    model: DocModel,
+    /// Blocks of the buffer version the current command started from.
+    cur: Arc<Vec<Block>>,
     notice: Option<Notice>,
 }
 
@@ -309,8 +311,8 @@ impl Editor {
             view: ViewMode::Markup,
             last_search: None,
             last_replace: String::new(),
-            model: Arc::new(Vec::new()),
-            model_version: u64::MAX,
+            model: DocModel::new(),
+            cur: Arc::new(Vec::new()),
             notice: None,
         }
     }
@@ -412,13 +414,17 @@ impl Editor {
         Some(a.min(self.cursor)..a.max(self.cursor))
     }
 
-    /// The parsed block model of the current buffer (cached per version).
+    /// The parsed blocks of the current buffer and how they changed since
+    /// the previous version (re-parses only around edits).
+    pub fn doc(&mut self) -> DocBlocks {
+        let doc = self.model.update(&mut self.buffer).clone();
+        self.cur = Arc::clone(&doc.blocks);
+        doc
+    }
+
+    /// The parsed block model of the current buffer.
     pub fn blocks(&mut self) -> Arc<Vec<Block>> {
-        if self.model_version != self.buffer.version() {
-            self.model = Arc::new(parse::parse(self.buffer.text()));
-            self.model_version = self.buffer.version();
-        }
-        Arc::clone(&self.model)
+        self.doc().blocks
     }
 
     /// Places the caret from a mouse click; `extend` keeps the selection
@@ -451,8 +457,8 @@ impl Editor {
     /// (formatted-view tables and HTML are read-only). Sets a notice and
     /// canonicalizes the caret like the editing commands do.
     pub fn check_editable(&mut self, geo: &mut dyn Geometry) -> Result<(), Notice> {
-        let blocks = self.blocks();
-        geo.sync(&self.buffer, &blocks);
+        let doc = self.doc();
+        geo.sync(&self.buffer, &doc);
         if self.fmt_edit_blocked(geo) {
             Err(self.notice.take().unwrap_or(Notice::ReadOnlyHere))
         } else {
@@ -462,8 +468,8 @@ impl Editor {
 
     /// Runs one command against the geometry of the active view.
     pub fn exec(&mut self, cmd: EditCmd, geo: &mut dyn Geometry) -> Outcome {
-        let blocks = self.blocks();
-        geo.sync(&self.buffer, &blocks);
+        let doc = self.doc();
+        geo.sync(&self.buffer, &doc);
         let version = self.buffer.version();
         let mut clipboard = None;
         let formatted = self.view == ViewMode::Formatted;

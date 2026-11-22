@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag};
 
-use crate::md::parse::options;
+use crate::md::parse::{front_matter, options};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 /// Semantic source-highlight category.
@@ -45,8 +45,27 @@ pub enum Hl {
 
 /// Highlight ranges in event order; apply sequentially so inner (later)
 /// spans refine outer ones.
-pub fn highlights(src: &str) -> Vec<(Range<usize>, Hl)> {
+pub fn highlights(full: &str) -> Vec<(Range<usize>, Hl)> {
+    highlights_range(full, 0..full.len())
+}
+
+/// Highlights of `full[range]` parsed on its own (offsets into `full`).
+/// Exact when `range` starts and ends at safe block boundaries (see
+/// [`crate::md::model`]); front matter counts only when `range` starts at 0.
+pub fn highlights_range(full: &str, range: Range<usize>) -> Vec<(Range<usize>, Hl)> {
     let mut out = Vec::new();
+    let mut base = range.start;
+    // front matter (document start only), then the body parsed on its own
+    if range.start == 0
+        && let Some((block, _)) = front_matter(&full[..range.end])
+    {
+        out.push((block.clone(), Hl::Meta));
+        out.extend(crate::md::yaml::yaml_highlights(full, block.clone()));
+        base = block.end;
+    }
+    let src = &full[base..range.end];
+    let shift = |r: Range<usize>| r.start + base..r.end + base;
+    let start = out.len();
     for (event, range) in Parser::new_ext(src, options()).into_offset_iter() {
         match event {
             Event::Start(tag) => match tag {
@@ -94,6 +113,9 @@ pub fn highlights(src: &str) -> Vec<(Range<usize>, Hl)> {
             Event::TaskListMarker(_) => out.push((range, Hl::ListMarker)),
             _ => {}
         }
+    }
+    for (r, _) in &mut out[start..] {
+        *r = shift(r.clone());
     }
     out
 }

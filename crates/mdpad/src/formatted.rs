@@ -16,6 +16,7 @@ use eframe::egui::{
 use mdcore::buffer::TextBuffer;
 use mdcore::geometry::Geometry;
 use mdcore::md::layout::SourceMap;
+use mdcore::md::model::DocBlocks;
 use mdcore::md::parse::{Block, BlockKind, Span, flags};
 use mdcore::md::runs::{self, Run, RunKind};
 
@@ -822,13 +823,41 @@ impl PageView for FormattedView {
         }
     }
 
-    fn refresh(&mut self, buffer: &TextBuffer, blocks: &Arc<Vec<Block>>) {
-        if self.version == buffer.version() && Arc::ptr_eq(&self.blocks, blocks) {
+    fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
+        if self.version == buffer.version() && Arc::ptr_eq(&self.blocks, &doc.blocks) {
+            return;
+        }
+        let src = buffer.text();
+        // incremental: only the spliced blocks get new keys, gaps and
+        // heights; everything after them keeps its measured height
+        if let Some(sp) = &doc.splice
+            && sp.from == self.version
+            && sp.old.end <= self.keys.len()
+        {
+            self.version = buffer.version();
+            self.blocks = Arc::clone(&doc.blocks);
+            let keys: Vec<u64> = sp.new.clone().map(|i| self.key(src, &self.blocks[i])).collect();
+            let heights: Vec<f32> = sp
+                .new
+                .clone()
+                .zip(&keys)
+                .map(|(i, k)| match self.cache.get(k) {
+                    Some(g) => g.height,
+                    None => self.estimate(src, &self.blocks[i]),
+                })
+                .collect();
+            let gaps: Vec<f32> = sp.new.clone().map(|i| self.gap_before(src, i)).collect();
+            self.keys.splice(sp.old.clone(), keys);
+            self.heights.splice(sp.old.clone(), heights);
+            self.gaps.splice(sp.old.clone(), gaps);
+            if sp.new.end < self.blocks.len() {
+                self.gaps[sp.new.end] = self.gap_before(src, sp.new.end);
+            }
+            self.prefix_dirty = true;
             return;
         }
         self.version = buffer.version();
-        self.blocks = Arc::clone(blocks);
-        let src = buffer.text();
+        self.blocks = Arc::clone(&doc.blocks);
         let n = self.blocks.len();
         self.keys = (0..n).map(|i| self.key(src, &self.blocks[i])).collect();
         self.gaps = (0..n).map(|i| self.gap_before(src, i)).collect();
@@ -977,8 +1006,8 @@ impl PageView for FormattedView {
 }
 
 impl Geometry for FormattedView {
-    fn sync(&mut self, buffer: &TextBuffer, blocks: &Arc<Vec<Block>>) {
-        self.refresh(buffer, blocks);
+    fn sync(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
+        self.refresh(buffer, doc);
     }
 
     fn snap(&mut self, buffer: &TextBuffer, offset: usize) -> usize {
@@ -1169,7 +1198,7 @@ impl Geometry for FormattedView {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use eframe::egui::RawInput;
     use mdcore::editor::Editor;
@@ -1205,7 +1234,7 @@ mod tests {
         let ctx = ctx();
         let src = "# Title\n\nSome **bold** and *it* `code` [link](u) end, then a longer sentence that wraps.\n\n- one\n- [x] two\n\n> quote é 日本 👍🏽\n\n```\nlet x = 1;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
         let mut ed = Editor::from_text(src);
-        let blocks = ed.blocks();
+        let blocks = ed.doc();
         let buf = &ed.buffer;
         for width in [180.0, 420.0, 760.0] {
             let mut v = view(&ctx, width);
@@ -1234,12 +1263,104 @@ mod tests {
         }
     }
 
+    /// A ~1 MB document mixing every block kind.
+    pub(crate) fn big_doc() -> String {
+        let chunk = "## Section heading\n\nSome **bold** text, *italic* words, `code` and a [link](http://example.com) in a paragraph that is long enough to wrap a few times on a normal page width.\n\n- item one\n- [x] done item\n- item three with more words\n\n> a quoted line\n> and another\n\n```\nfn main() {\n    println!(\"hi\");\n}\n```\n\n| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n\n";
+        chunk.repeat(1_000_000 / chunk.len() + 1)
+    }
+
+    /// Keystroke latency on a 1 MB document: edit + parse + re-layout of
+    /// the visible blocks. Run with
+    /// `cargo test -p mdpad --profile release-gui -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn perf_keystroke_on_1mb() {
+        use mdcore::editor::EditCmd;
+        use std::time::Instant;
+        let ctx = ctx();
+        let mut ed = Editor::from_text(&big_doc());
+        ed.view = mdcore::editor::ViewMode::Formatted;
+        let mut v = view(&ctx, 760.0);
+        let blocks = ed.doc();
+        v.refresh(&ed.buffer, &blocks);
+        ed.cursor = ed.buffer.len() / 2;
+        ed.cursor = v.snap(&ed.buffer, ed.cursor);
+        let mut times = Vec::new();
+        for i in 0..40 {
+            let t = Instant::now();
+            ed.exec(EditCmd::Insert(if i % 5 == 4 { " " } else { "x" }.into()), &mut v);
+            let blocks = ed.doc();
+            v.refresh(&ed.buffer, &blocks);
+            let r = v.caret_rect(&ed.buffer, ed.cursor);
+            let first = v.item_at_y((r.min.y - 400.0).max(0.0));
+            let last = v.item_at_y(r.max.y + 400.0);
+            for bi in first..=last {
+                v.geom(&ed.buffer, bi);
+            }
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        // breakdown of one keystroke
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let t = Instant::now();
+        let at = ed.cursor;
+        ed.buffer.replace(at..at, "y");
+        let t_replace = ms(t);
+        let t = Instant::now();
+        let _ = mdcore::md::parse::parse(ed.buffer.text());
+        let t_parse = ms(t);
+        let t = Instant::now();
+        let blocks = ed.doc();
+        let t_blocks = ms(t); // incremental model update
+        let t = Instant::now();
+        v.refresh(&ed.buffer, &blocks);
+        let t_refresh = ms(t);
+        eprintln!(
+            "breakdown: replace {t_replace:.2} ms, full parse (reference) {t_parse:.2} ms, incremental model {t_blocks:.2} ms, view refresh {t_refresh:.2} ms"
+        );
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        eprintln!(
+            "1 MB keystroke: p50 {:.2} ms, p90 {:.2} ms, max {:.2} ms ({} bytes)",
+            times[times.len() / 2],
+            times[times.len() * 9 / 10],
+            times[times.len() - 1],
+            ed.buffer.len()
+        );
+    }
+
+    #[test]
+    fn incremental_refresh_matches_a_fresh_view() {
+        use mdcore::editor::EditCmd;
+        let ctx = ctx();
+        let src = "# T\n\npara one\n\n- a\n- b\n\n> q\n\n```\nc\n```\n\npara two\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nend\n".repeat(3);
+        let mut ed = Editor::from_text(&src);
+        ed.view = mdcore::editor::ViewMode::Formatted;
+        let mut v = view(&ctx, 500.0);
+        let doc = ed.doc();
+        v.refresh(&ed.buffer, &doc);
+        let edits = ["x", "\n\n", "- ", "**", " ", "# ", "\n"];
+        for (i, t) in edits.iter().cycle().take(60).enumerate() {
+            ed.cursor = (i * 37) % ed.buffer.len();
+            while !ed.buffer.text().is_char_boundary(ed.cursor) {
+                ed.cursor -= 1;
+            }
+            ed.view = mdcore::editor::ViewMode::Markup; // raw insert at the offset
+            ed.exec(EditCmd::Insert((*t).into()), &mut v);
+            ed.view = mdcore::editor::ViewMode::Formatted;
+            let doc = ed.doc();
+            v.refresh(&ed.buffer, &doc);
+            let mut fresh = view(&ctx, 500.0);
+            fresh.refresh(&ed.buffer, &doc.clone_without_splice());
+            assert_eq!(v.keys, fresh.keys, "keys after edit {i}");
+            assert_eq!(v.gaps, fresh.gaps, "gaps after edit {i}");
+        }
+    }
+
     #[test]
     fn walking_right_then_left_visits_the_same_stops() {
         let ctx = ctx();
         let src = "a **b** *c* `d` [e](u)\n\n- f\n\n> g\n";
         let mut ed = Editor::from_text(src);
-        let blocks = ed.blocks();
+        let blocks = ed.doc();
         let buf = &ed.buffer;
         let mut v = view(&ctx, 400.0);
         v.refresh(buf, &blocks);
