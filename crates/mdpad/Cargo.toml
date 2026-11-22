@@ -25,5 +25,8 @@ unicode-segmentation.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }
 
+[build-dependencies]
+winresource = "0.1.34"
+
 [dev-dependencies]
 mdcore = { path = "../mdcore", features = ["testkit"] }

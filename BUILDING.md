@@ -233,6 +233,12 @@ OpenGL (ES) 3 drivers. File dialogs use the XDG desktop
 portal (`xdg-desktop-portal`), which desktop environments install by
 default.
 
+Releases (tag `mdpad-vX.Y.Z`) build a Windows zip, a universal macOS
+`.dmg` (ad-hoc signed, not notarized: open it the first time with right
+click, Open) and a Linux tarball plus AppImage. The icon comes from
+`packaging/make_icon.ps1` (Windows PowerShell), which writes
+`assets/mdpad.png` and `crates/mdpad/assets/mdpad.ico` / `icon-64.rgba`.
+
 ## Updating and uninstalling
 
 Update: `git pull` in the repo, rebuild, and repeat the install step (both

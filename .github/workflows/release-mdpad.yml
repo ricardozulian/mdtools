@@ -12,47 +12,94 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            bin: mdpad.exe
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            bin: mdpad
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            bin: mdpad
-          # glibc 2.35 baseline; GUI binaries cannot be fully static (GPU,
-          # X11/Wayland and input libraries load at run time)
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-22.04
-            bin: mdpad
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: mdpad-windows
+      # the icon and version info are embedded by crates/mdpad/build.rs
+      - name: Build
+        run: cargo build --profile release-gui -p mdpad
+      - name: Package
+        shell: bash
+        run: 7z a mdpad-x86_64-pc-windows-msvc.zip ./target/release-gui/mdpad.exe
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: mdpad-*.zip
+
+  macos:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: mdpad-${{ matrix.target }}
-      - name: Build
-        run: cargo build --profile release-gui -p mdpad --target ${{ matrix.target }}
-      - name: Package
-        shell: bash
+          key: mdpad-macos
+      - name: Build both architectures
         run: |
-          cd target/${{ matrix.target }}/release-gui
-          if [[ "${{ matrix.bin }}" == *.exe ]]; then
-            7z a ../../../mdpad-${{ matrix.target }}.zip ${{ matrix.bin }}
-          else
-            tar czf ../../../mdpad-${{ matrix.target }}.tar.gz ${{ matrix.bin }}
-          fi
+          cargo build --profile release-gui -p mdpad --target x86_64-apple-darwin
+          cargo build --profile release-gui -p mdpad --target aarch64-apple-darwin
+      - name: Make universal mdpad.app and .dmg
+        run: |
+          VERSION="${GITHUB_REF_NAME#mdpad-v}"
+          APP=mdpad.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create -output "$APP/Contents/MacOS/mdpad" \
+            target/x86_64-apple-darwin/release-gui/mdpad \
+            target/aarch64-apple-darwin/release-gui/mdpad
+          sed "s/VERSION/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
+          # icon set from the 256 px master
+          mkdir mdpad.iconset
+          for s in 16 32 64 128 256; do
+            sips -z $s $s assets/mdpad.png --out mdpad.iconset/icon_${s}x${s}.png
+          done
+          for s in 16 32 64 128; do
+            sips -z $((s*2)) $((s*2)) assets/mdpad.png --out mdpad.iconset/icon_${s}x${s}@2x.png
+          done
+          iconutil -c icns mdpad.iconset -o "$APP/Contents/Resources/mdpad.icns"
+          # ad-hoc signature: runs after "right click > Open" (not notarized)
+          codesign --force --deep -s - "$APP"
+          hdiutil create -volname mdpad -srcfolder "$APP" -ov -format UDZO mdpad-macos-universal.dmg
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: mdpad-*.dmg
+
+  linux:
+    # glibc 2.35 baseline; GUI binaries cannot be fully static (GPU,
+    # X11/Wayland and input libraries load at run time)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: mdpad-linux
+      - name: Build
+        run: cargo build --profile release-gui -p mdpad
+      - name: Package tarball and AppImage
+        run: |
+          mkdir -p dist/mdpad
+          cp target/release-gui/mdpad packaging/linux/mdpad.desktop assets/mdpad.png dist/mdpad/
+          tar czf mdpad-x86_64-unknown-linux-gnu.tar.gz -C dist mdpad
+          # AppImage (linuxdeploy bundles nothing the system must provide)
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run \
+            --appdir AppDir \
+            --executable target/release-gui/mdpad \
+            --desktop-file packaging/linux/mdpad.desktop \
+            --icon-file assets/mdpad.png \
+            --output appimage
+          for f in mdpad*.AppImage; do
+            [ "$f" = mdpad-x86_64.AppImage ] || mv "$f" mdpad-x86_64.AppImage
+          done
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            mdpad-*.zip
             mdpad-*.tar.gz
+            mdpad-*.AppImage

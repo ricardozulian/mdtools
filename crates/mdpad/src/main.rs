@@ -22,6 +22,12 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("mdpad")
+            .with_icon(eframe::egui::IconData {
+                // 64x64 RGBA, generated with the .ico (see assets/)
+                rgba: include_bytes!("../assets/icon-64.rgba").to_vec(),
+                width: 64,
+                height: 64,
+            })
             .with_inner_size([1000.0, 760.0])
             .with_min_inner_size([480.0, 320.0])
             .with_drag_and_drop(true),

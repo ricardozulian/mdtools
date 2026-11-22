@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=mdpad
+GenericName=Markdown Editor
+Comment=Light, fast WYSIWYG Markdown editor
+Exec=mdpad %f
+Icon=mdpad
+Terminal=false
+Categories=Office;TextEditor;Utility;
+MimeType=text/markdown;text/x-markdown;
+Keywords=markdown;md;editor;wysiwyg;
