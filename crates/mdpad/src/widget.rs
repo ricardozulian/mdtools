@@ -126,8 +126,11 @@ pub fn show(
     let page_w = (avail.width() - 2.0 * DESK_GUTTER).clamp(320.0, PAGE_MAX_WIDTH);
     let text_w = page_w - 2.0 * PAGE_MARGIN_X;
     view.configure(text_w, theme, ed.is_yaml(), font_size);
+    // the view keeps a weak handle; dropping `doc` lets the edits below
+    // update the block list in place instead of copying it
     let doc = ed.doc();
     view.refresh(&ed.buffer, &doc);
+    drop(doc);
     let row_h = view.row_height();
     view.set_page_rows(((avail.height() - 2.0 * PAGE_MARGIN_Y) / row_h).max(1.0) as usize);
 
@@ -184,6 +187,7 @@ pub fn show(
     }
     let doc = ed.doc();
     view.refresh(&ed.buffer, &doc);
+    drop(doc);
 
     // ---------------------------------------------------- scroll area with the page
     let follow = std::mem::take(&mut state.follow_caret);

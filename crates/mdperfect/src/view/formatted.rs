@@ -38,13 +38,14 @@ impl FormattedDraw for Formatted {
         rows: usize,
     ) {
         let (w, _) = screen.size();
+        let blocks = self.blocks();
         for r in 0..rows {
             let y = y0 + r as u16;
             screen.fill(0, y, w, " ", theme.text);
             let Some(line) = self.layout.lines.get(self.scroll + r) else {
                 continue;
             };
-            let block = self.blocks.get(line.block);
+            let block = blocks.get(line.block);
             for seg in &line.segments {
                 let style = seg_style(theme, block, seg.flags, &seg.source);
                 match (&seg.source, &sel) {

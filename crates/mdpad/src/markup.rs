@@ -14,8 +14,7 @@ use eframe::egui::{
 use mdcore::buffer::TextBuffer;
 use mdcore::geometry::Geometry;
 use mdcore::md::highlight::{self, Hl};
-use mdcore::md::model::DocBlocks;
-use mdcore::md::parse::Block;
+use mdcore::md::model::{BlocksRef, DocBlocks};
 use mdcore::md::yaml;
 
 use crate::fonts;
@@ -43,8 +42,9 @@ pub struct MarkupView {
     heights: Vec<f32>,
     prefix: Vec<f32>,
     prefix_dirty: bool,
-    /// Parsed blocks, used to cut highlight windows at safe boundaries.
-    blocks: Arc<Vec<Block>>,
+    /// Parsed blocks, used to cut highlight windows at safe boundaries
+    /// (weak, so the parse model updates them in place).
+    blocks: BlocksRef,
     /// Highlight runs (relative to line start) for the lines in `hl_window`.
     hl_window: Range<usize>,
     hl_lines: Vec<Vec<(Range<usize>, Hl)>>,
@@ -67,7 +67,7 @@ impl MarkupView {
             heights: Vec::new(),
             prefix: vec![0.0],
             prefix_dirty: false,
-            blocks: Arc::new(Vec::new()),
+            blocks: BlocksRef::default(),
             hl_window: 0..0,
             hl_lines: Vec::new(),
             hl_version: u64::MAX,
@@ -132,7 +132,7 @@ impl MarkupView {
         if self.version == buffer.version() {
             return;
         }
-        self.blocks = Arc::clone(&doc.blocks);
+        self.blocks.set(&doc.blocks);
         if let Some((from, ch)) = doc.change
             && from == self.version
         {
@@ -167,7 +167,7 @@ impl MarkupView {
         let mut end = buffer.line_range(last).end;
         if !self.yaml {
             // widen to top-level blocks that follow a blank line
-            let w = highlight::safe_window(buffer.text(), &self.blocks, start, end);
+            let w = highlight::safe_window(buffer.text(), &self.blocks.current(), start, end);
             (start, end) = (w.start, w.end);
         }
         let hls = if self.yaml {

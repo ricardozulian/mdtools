@@ -440,7 +440,12 @@ impl Editor {
 
     /// The parsed blocks of the current buffer and how they changed since
     /// the previous version (re-parses only around edits).
+    ///
+    /// Callers drop the returned value before the next edit: a block list
+    /// that something else still holds is copied, not updated in place.
     pub fn doc(&mut self) -> DocBlocks {
+        // let go of the previous list so the model can update it in place
+        self.cur = Arc::default();
         let doc = self.model.update(&mut self.buffer).clone();
         self.cur = Arc::clone(&doc.blocks);
         doc
@@ -483,6 +488,7 @@ impl Editor {
     pub fn check_editable(&mut self, geo: &mut dyn Geometry) -> Result<(), Notice> {
         let doc = self.doc();
         geo.sync(&self.buffer, &doc);
+        drop(doc);
         if self.fmt_edit_blocked(geo) {
             Err(self.notice.take().unwrap_or(Notice::ReadOnlyHere))
         } else {
@@ -494,6 +500,7 @@ impl Editor {
     pub fn exec(&mut self, cmd: EditCmd, geo: &mut dyn Geometry) -> Outcome {
         let doc = self.doc();
         geo.sync(&self.buffer, &doc);
+        drop(doc); // the edit below must not keep a second hold on the list
         let version = self.buffer.version();
         let mut clipboard = None;
         let formatted = self.view == ViewMode::Formatted;

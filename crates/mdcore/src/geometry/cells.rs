@@ -12,7 +12,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::buffer::TextBuffer;
 use crate::geometry::Geometry;
 use crate::md::layout::{self, Layout};
-use crate::md::model::DocBlocks;
+use crate::md::model::{BlocksRef, DocBlocks};
 use crate::md::parse::{self, Block};
 
 /// Tab stop width of the cell-based markup view.
@@ -20,8 +20,11 @@ pub const TAB_STOP: usize = 4;
 
 /// Cached parse/layout state for the cell-based formatted editor view.
 pub struct CellView {
-    /// Parsed Markdown blocks for the cached buffer generation.
-    pub blocks: Arc<Vec<Block>>,
+    /// Parsed Markdown blocks for the cached buffer generation (weak: the
+    /// editor's parse model owns them).
+    blocks: BlocksRef,
+    /// Blocks this view parsed itself ([`CellView::ensure`]).
+    own: Arc<Vec<Block>>,
     /// Current source-mapped cell layout.
     pub layout: Layout,
     version: u64,
@@ -43,7 +46,8 @@ impl CellView {
     /// Creates an empty cache that is invalid until first use.
     pub fn new() -> Self {
         CellView {
-            blocks: Arc::new(Vec::new()),
+            blocks: BlocksRef::default(),
+            own: Arc::default(),
             layout: Layout::default(),
             version: u64::MAX,
             scroll: 0,
@@ -57,17 +61,15 @@ impl CellView {
         if self.version == buffer.version() && self.layout.width == width.max(16) {
             return;
         }
-        let blocks = Arc::new(parse::parse(buffer.text()));
-        self.relayout(buffer, blocks, width);
+        self.own = Arc::new(parse::parse(buffer.text()));
+        let blocks = Arc::clone(&self.own);
+        self.relayout(buffer, &blocks, width);
     }
 
-    /// Re-layout from an already parsed block list when the buffer or
-    /// viewport width changed. `blocks` must describe `buffer`'s text.
-    pub fn ensure_with(&mut self, buffer: &TextBuffer, blocks: &Arc<Vec<Block>>, width: u16) {
-        if self.version == buffer.version() && self.layout.width == width.max(16) {
-            return;
-        }
-        self.relayout(buffer, Arc::clone(blocks), width);
+    /// The blocks laid out (empty after the document changed, until the
+    /// next sync).
+    pub fn blocks(&self) -> Arc<Vec<Block>> {
+        self.blocks.current()
     }
 
     /// Brings the layout up to `doc`: when the block list changed by a
@@ -90,7 +92,8 @@ impl CellView {
                 sp.delta,
             )
         {
-            self.blocks = Arc::clone(&doc.blocks);
+            self.blocks.set(&doc.blocks);
+            self.own = Arc::default();
             self.version = buffer.version();
             #[cfg(test)]
             debug_assert_eq!(
@@ -100,12 +103,13 @@ impl CellView {
             );
             return;
         }
-        self.relayout(buffer, Arc::clone(&doc.blocks), width);
+        self.own = Arc::default();
+        self.relayout(buffer, &doc.blocks, width);
     }
 
-    fn relayout(&mut self, buffer: &TextBuffer, blocks: Arc<Vec<Block>>, width: u16) {
-        self.layout = layout::layout(buffer.text(), &blocks, width);
-        self.blocks = blocks;
+    fn relayout(&mut self, buffer: &TextBuffer, blocks: &Arc<Vec<Block>>, width: u16) {
+        self.layout = layout::layout(buffer.text(), blocks, width);
+        self.blocks.set(blocks);
         self.version = buffer.version();
     }
 
@@ -413,9 +417,9 @@ mod tests {
         f.ensure(&a, 40);
         let b = TextBuffer::from_string("# other\n".into());
         f.ensure(&b, 40);
-        assert_eq!(f.blocks.len(), 1);
+        assert_eq!(f.blocks().len(), 1);
         assert!(matches!(
-            f.blocks[0].kind,
+            f.blocks()[0].kind,
             crate::md::parse::BlockKind::Heading(1)
         ));
     }
@@ -530,5 +534,25 @@ mod tests {
             }
         }
         assert!(incremental > 1000, "only {incremental} incremental layouts");
+    }
+
+    #[test]
+    fn editing_through_the_editor_does_not_copy_the_block_list() {
+        use crate::editor::{EditCmd, Editor, ViewMode};
+        let src = "intro\n\npara one\n\npara two\n\npara three\n".repeat(50);
+        let mut ed = Editor::from_text(&src);
+        ed.view = ViewMode::Formatted;
+        let mut v = CellView::new();
+        ed.cursor = src.find("para two").unwrap() + 4;
+        ed.exec(EditCmd::Insert("x".into()), &mut v);
+        let before = ed.doc().blocks.as_ptr();
+        for c in ["y", "z", " "] {
+            ed.exec(EditCmd::Insert(c.into()), &mut v);
+        }
+        assert_eq!(ed.doc().blocks.as_ptr(), before, "the block list was copied");
+        // the view still sees the current blocks after its sync
+        let doc = ed.doc();
+        v.sync(&ed.buffer, &doc);
+        assert_eq!(v.blocks().len(), doc.blocks.len());
     }
 }

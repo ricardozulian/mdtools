@@ -11,7 +11,7 @@
 //! block and checking that block comes out unchanged.
 
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use crate::buffer::{Change, TextBuffer};
 use crate::md::parse::{self, Block};
@@ -58,6 +58,26 @@ impl DocBlocks {
             splice: None,
             change: None,
         }
+    }
+}
+
+/// A view's handle on the block list. It is weak: a view that keeps a
+/// strong `Arc` would force [`DocModel::update`] to copy the whole list on
+/// every edit instead of changing it in place. A view sets it in its
+/// refresh from the current [`DocBlocks`]; after the next update it gives
+/// an empty list until the view refreshes again.
+#[derive(Debug, Default, Clone)]
+pub struct BlocksRef(Weak<Vec<Block>>);
+
+impl BlocksRef {
+    /// Points at `blocks`.
+    pub fn set(&mut self, blocks: &Arc<Vec<Block>>) {
+        self.0 = Arc::downgrade(blocks);
+    }
+
+    /// The block list, or an empty one when it changed since [`Self::set`].
+    pub fn current(&self) -> Arc<Vec<Block>> {
+        self.0.upgrade().unwrap_or_default()
     }
 }
 
@@ -137,11 +157,17 @@ impl DocModel {
             _ => None,
         };
         match incremental {
-            Some((blocks, splice)) => {
+            Some((fresh, splice)) => {
+                // in place when nothing else holds the list (views hold a
+                // `BlocksRef`), else on a copy
+                let blocks = Arc::make_mut(&mut self.doc.blocks);
+                parse::shift_blocks(&mut blocks[splice.old.end..], splice.delta);
+                blocks.splice(splice.old.clone(), fresh);
                 #[cfg(test)]
                 {
+                    let blocks = &self.doc.blocks;
                     let full = parse::parse(buffer.text());
-                    if blocks != full {
+                    if **blocks != full {
                         let i = blocks
                             .iter()
                             .zip(&full)
@@ -170,12 +196,9 @@ impl DocModel {
                         );
                     }
                 }
-                self.doc = DocBlocks {
-                    blocks: Arc::new(blocks),
-                    version: buffer.version(),
-                    splice: Some(splice),
-                    change: merged.map(|m| (from, m)),
-                };
+                self.doc.version = buffer.version();
+                self.doc.splice = Some(splice);
+                self.doc.change = merged.map(|m| (from, m));
             }
             None => {
                 self.full(buffer.text(), buffer.version());
@@ -211,6 +234,8 @@ impl DocModel {
         from: u64,
         to: u64,
     ) -> Option<(Vec<Block>, Splice)> {
+        // returns the new blocks of the region and the splice; the caller
+        // puts them into the list
         let old = &self.doc.blocks;
         let n = old.len();
         let delta = c.inserted as isize - c.removed as isize;
@@ -275,15 +300,9 @@ impl DocModel {
                 return None;
             }
         }
-        let mut blocks = Vec::with_capacity(j + fresh.len() + (n - k));
-        blocks.extend_from_slice(&old[..j]);
         let new_range = j..j + fresh.len();
-        blocks.extend(fresh);
-        let mut tail = old[k..].to_vec();
-        parse::shift_blocks(&mut tail, delta);
-        blocks.extend(tail);
         Some((
-            blocks,
+            fresh,
             Splice {
                 from,
                 to,
@@ -349,6 +368,31 @@ mod tests {
             }
             model.update(&mut buf);
         }
+    }
+
+    #[test]
+    fn typing_updates_the_list_in_place() {
+        let src = "intro\n\npara one\n\npara two\n\npara three\n".repeat(50);
+        let mut buf = TextBuffer::from_string(src);
+        let mut model = DocModel::new();
+        let before = model.update(&mut buf).blocks.as_ptr();
+        let at = buf.text().find("para two").unwrap() + 4;
+        buf.replace(at..at, "X");
+        let doc = model.update(&mut buf);
+        assert!(doc.splice.is_some());
+        assert_eq!(doc.blocks.as_ptr(), before, "the block list was copied");
+    }
+
+    #[test]
+    fn a_held_list_is_copied_not_changed() {
+        let mut buf = TextBuffer::from_string("one\n\ntwo\n".into());
+        let mut model = DocModel::new();
+        let held = Arc::clone(&model.update(&mut buf).blocks);
+        buf.replace(0..0, "X");
+        let doc = model.update(&mut buf);
+        // the holder keeps the old offsets; the model has the new ones
+        assert_eq!(held[1].range.start, 5);
+        assert_eq!(doc.blocks[1].range.start, 6);
     }
 
     #[test]

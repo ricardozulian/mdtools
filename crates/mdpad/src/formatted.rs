@@ -16,7 +16,7 @@ use eframe::egui::{
 use mdcore::buffer::TextBuffer;
 use mdcore::geometry::Geometry;
 use mdcore::md::layout::SourceMap;
-use mdcore::md::model::DocBlocks;
+use mdcore::md::model::{BlocksRef, DocBlocks};
 use mdcore::md::parse::{Block, BlockKind, Span, flags};
 use mdcore::md::runs::{self, Run, RunKind};
 
@@ -91,7 +91,8 @@ pub struct FormattedView {
     width: f32,
     theme: PadTheme,
     version: u64,
-    blocks: Arc<Vec<Block>>,
+    /// The editor's blocks (weak, so the parse model updates them in place).
+    blocks_ref: BlocksRef,
     keys: Vec<u64>,
     gaps: Vec<f32>,
     heights: Vec<f32>,
@@ -132,6 +133,12 @@ pub(crate) fn snap_to_grapheme(buffer: &TextBuffer, byte: usize, lo: usize, hi: 
 }
 
 impl FormattedView {
+    /// The blocks of the last refresh (empty after the document changed,
+    /// until the next refresh).
+    fn blocks(&self) -> Arc<Vec<Block>> {
+        self.blocks_ref.current()
+    }
+
     /// Creates an empty view bound to an egui context (for text layout).
     pub fn new(ctx: &Context) -> Self {
         FormattedView {
@@ -140,7 +147,7 @@ impl FormattedView {
             width: 600.0,
             theme: crate::theme::LIGHT,
             version: u64::MAX,
-            blocks: Arc::new(Vec::new()),
+            blocks_ref: BlocksRef::default(),
             keys: Vec::new(),
             gaps: Vec::new(),
             heights: Vec::new(),
@@ -481,8 +488,8 @@ impl FormattedView {
         if i == 0 {
             return 0.0;
         }
-        let prev = &self.blocks[i - 1];
-        let b = &self.blocks[i];
+        let prev = &self.blocks()[i - 1];
+        let b = &self.blocks()[i];
         let prev_end = prev
             .spans
             .last()
@@ -526,7 +533,7 @@ impl FormattedView {
         if let Some(g) = self.cache.get(&key) {
             return Arc::clone(g);
         }
-        let g = Arc::new(self.build(buffer.text(), &self.blocks[bi]));
+        let g = Arc::new(self.build(buffer.text(), &self.blocks()[bi]));
         if self.cache.len() >= CACHE_LIMIT {
             self.cache.clear();
         }
@@ -563,9 +570,9 @@ impl FormattedView {
     /// Blocks that may contain `off` (the last starting at or before it,
     /// and the one before that when ranges touch).
     fn candidates(&self, off: usize) -> impl Iterator<Item = usize> + '_ {
-        let i = self.blocks.partition_point(|b| b.range.start <= off);
+        let i = self.blocks().partition_point(|b| b.range.start <= off);
         let lo = i.saturating_sub(2);
-        (lo..i).rev().filter(move |&bi| self.blocks[bi].range.end >= off)
+        (lo..i).rev().filter(move |&bi| self.blocks()[bi].range.end >= off)
     }
 
     /// Exact Linear position of `off`, if the caret can sit there.
@@ -573,7 +580,7 @@ impl FormattedView {
         let cands: Vec<usize> = self.candidates(off).collect();
         for bi in cands {
             let g = self.geom(buffer, bi);
-            let base = self.blocks[bi].range.start;
+            let base = self.blocks()[bi].range.start;
             for (pi, p) in g.parts.iter().enumerate() {
                 for r in &p.runs {
                     if let Map::Linear(x) = &r.map {
@@ -603,11 +610,11 @@ impl FormattedView {
         if let Some(s) = self.exact(buffer, off) {
             return s;
         }
-        let first = self.blocks.partition_point(|b| b.range.end < off);
+        let first = self.blocks().partition_point(|b| b.range.end < off);
         let mut last = None;
-        for bi in first..self.blocks.len() {
+        for bi in first..self.blocks().len() {
             let g = self.geom(buffer, bi);
-            let base = self.blocks[bi].range.start;
+            let base = self.blocks()[bi].range.start;
             for (pi, p) in g.parts.iter().enumerate() {
                 for r in &p.runs {
                     if let Map::Linear(x) = &r.map {
@@ -631,7 +638,7 @@ impl FormattedView {
             return s;
         }
         // nothing after: the document's last caret position
-        for bi in (0..self.blocks.len()).rev() {
+        for bi in (0..self.blocks().len()).rev() {
             let g = self.geom(buffer, bi);
             for (pi, p) in g.parts.iter().enumerate().rev() {
                 if let Some(r) = p.runs.iter().rev().find(|r| matches!(r.map, Map::Linear(_))) {
@@ -655,11 +662,11 @@ impl FormattedView {
     /// edge of a styled run resolves before its delimiters and the right
     /// edge inside them (typed text inherits the style on its left).
     fn offset_of_spot(&mut self, buffer: &TextBuffer, s: Spot) -> usize {
-        if self.blocks.is_empty() {
+        if self.blocks().is_empty() {
             return 0;
         }
         let g = self.geom(buffer, s.block);
-        let base = self.blocks[s.block].range.start;
+        let base = self.blocks()[s.block].range.start;
         let Some(p) = g.parts.get(s.part) else {
             return base;
         };
@@ -824,7 +831,8 @@ impl PageView for FormattedView {
     }
 
     fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
-        if self.version == buffer.version() && Arc::ptr_eq(&self.blocks, &doc.blocks) {
+        if self.version == buffer.version() {
+            self.blocks_ref.set(&doc.blocks);
             return;
         }
         let src = buffer.text();
@@ -835,36 +843,36 @@ impl PageView for FormattedView {
             && sp.old.end <= self.keys.len()
         {
             self.version = buffer.version();
-            self.blocks = Arc::clone(&doc.blocks);
-            let keys: Vec<u64> = sp.new.clone().map(|i| self.key(src, &self.blocks[i])).collect();
+            self.blocks_ref.set(&doc.blocks);
+            let keys: Vec<u64> = sp.new.clone().map(|i| self.key(src, &self.blocks()[i])).collect();
             let heights: Vec<f32> = sp
                 .new
                 .clone()
                 .zip(&keys)
                 .map(|(i, k)| match self.cache.get(k) {
                     Some(g) => g.height,
-                    None => self.estimate(src, &self.blocks[i]),
+                    None => self.estimate(src, &self.blocks()[i]),
                 })
                 .collect();
             let gaps: Vec<f32> = sp.new.clone().map(|i| self.gap_before(src, i)).collect();
             self.keys.splice(sp.old.clone(), keys);
             self.heights.splice(sp.old.clone(), heights);
             self.gaps.splice(sp.old.clone(), gaps);
-            if sp.new.end < self.blocks.len() {
+            if sp.new.end < self.blocks().len() {
                 self.gaps[sp.new.end] = self.gap_before(src, sp.new.end);
             }
             self.prefix_dirty = true;
             return;
         }
         self.version = buffer.version();
-        self.blocks = Arc::clone(&doc.blocks);
-        let n = self.blocks.len();
-        self.keys = (0..n).map(|i| self.key(src, &self.blocks[i])).collect();
+        self.blocks_ref.set(&doc.blocks);
+        let n = self.blocks().len();
+        self.keys = (0..n).map(|i| self.key(src, &self.blocks()[i])).collect();
         self.gaps = (0..n).map(|i| self.gap_before(src, i)).collect();
         self.heights = (0..n)
             .map(|i| match self.cache.get(&self.keys[i]) {
                 Some(g) => g.height,
-                None => self.estimate(src, &self.blocks[i]),
+                None => self.estimate(src, &self.blocks()[i]),
             })
             .collect();
         self.prefix_dirty = true;
@@ -884,7 +892,7 @@ impl PageView for FormattedView {
     }
 
     fn item_count(&self) -> usize {
-        self.blocks.len()
+        self.blocks().len()
     }
 
     fn item_top(&mut self, i: usize) -> f32 {
@@ -894,7 +902,7 @@ impl PageView for FormattedView {
 
     fn item_at_y(&mut self, y: f32) -> usize {
         self.ensure_prefix();
-        let n = self.blocks.len();
+        let n = self.blocks().len();
         let i = self.prefix.partition_point(|top| *top <= y);
         i.saturating_sub(1).min(n.saturating_sub(1))
     }
@@ -946,7 +954,7 @@ impl PageView for FormattedView {
                 painter.line_segment([b, c], Stroke::new(2.0, t.marker));
             }
         }
-        let base = self.blocks[i].range.start;
+        let base = self.blocks()[i].range.start;
         for p in &g.parts {
             let po = o + p.origin;
             if let Some(s) = sel {
@@ -960,7 +968,7 @@ impl PageView for FormattedView {
     }
 
     fn caret_rect(&mut self, buffer: &TextBuffer, offset: usize) -> Rect {
-        if self.blocks.is_empty() {
+        if self.blocks().is_empty() {
             return Rect::from_min_size(Pos2::ZERO, vec2(1.0, self.row_height()));
         }
         let s = self.spot_of(buffer, offset);
@@ -976,7 +984,7 @@ impl PageView for FormattedView {
     }
 
     fn offset_at_point(&mut self, buffer: &TextBuffer, p: Vec2) -> usize {
-        if self.blocks.is_empty() {
+        if self.blocks().is_empty() {
             return 0;
         }
         let mut bi = self.item_at_y(p.y.max(0.0));
@@ -986,7 +994,7 @@ impl PageView for FormattedView {
         }
         let g = self.geom(buffer, bi);
         if g.vrows.is_empty() {
-            return self.blocks[bi].range.start;
+            return self.blocks()[bi].range.start;
         }
         let top = self.block_top(bi);
         let y = p.y - top;
@@ -1050,7 +1058,7 @@ impl Geometry for FormattedView {
         if s.c == 0 || p.galley.layout_from_cursor(ccursor(s.c)).column.0 == 0 {
             return None; // start of a visual row
         }
-        let base = self.blocks[s.block].range.start;
+        let base = self.blocks()[s.block].range.start;
         let r = p
             .runs
             .iter()
@@ -1074,7 +1082,7 @@ impl Geometry for FormattedView {
         {
             return None; // end of a soft-wrapped visual row
         }
-        let base = self.blocks[s.block].range.start;
+        let base = self.blocks()[s.block].range.start;
         let r = p
             .runs
             .iter()
@@ -1147,7 +1155,7 @@ impl Geometry for FormattedView {
     }
 
     fn vertical(&mut self, buffer: &TextBuffer, caret: usize, goal_x: f32, rows: isize) -> usize {
-        if self.blocks.is_empty() {
+        if self.blocks().is_empty() {
             return caret;
         }
         let s = self.spot_of(buffer, caret);
@@ -1171,7 +1179,7 @@ impl Geometry for FormattedView {
                     nvr = self.geom(buffer, nb).vrows.len() as isize - 1;
                 } else {
                     nb += 1;
-                    if nb >= self.blocks.len() {
+                    if nb >= self.blocks().len() {
                         nb = usize::MAX;
                         break;
                     }
@@ -1283,6 +1291,7 @@ pub(crate) mod tests {
         let mut v = view(&ctx, 760.0);
         let blocks = ed.doc();
         v.refresh(&ed.buffer, &blocks);
+        drop(blocks); // a held list is copied on each edit
         ed.cursor = ed.buffer.len() / 2;
         ed.cursor = v.snap(&ed.buffer, ed.cursor);
         let mut times = Vec::new();
