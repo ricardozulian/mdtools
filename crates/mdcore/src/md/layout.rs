@@ -19,7 +19,7 @@ pub enum SourceMap {
     Anchor(usize),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 /// One styled run placed on a visual line.
 pub struct Segment {
     /// Starting terminal column.
@@ -43,7 +43,7 @@ impl Segment {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 /// One formatted terminal row.
 pub struct VisualLine {
     /// Index of the owning parsed block.
@@ -55,11 +55,17 @@ pub struct VisualLine {
 }
 
 /// Complete formatted projection at one viewport width.
+#[derive(Debug, Default)]
 pub struct Layout {
     /// Formatted rows in display order.
     pub lines: Vec<VisualLine>,
     /// Layout width in terminal cells.
     pub width: u16,
+    /// Index of the first line of each block (the blank line before a
+    /// block belongs to it), plus `lines.len()` at the end.
+    first_line: Vec<usize>,
+    /// `range.end` of each block: the lookups binary-search it.
+    block_end: Vec<usize>,
 }
 
 /// Grapheme-count-preserving display form of a source slice.
@@ -581,15 +587,16 @@ fn line_anchor(segs: &[Segment], fallback: usize) -> usize {
         .unwrap_or(fallback)
 }
 
-/// Builds a formatted, source-mapped layout for parsed Markdown blocks.
-pub fn layout(src: &str, blocks: &[Block], width: u16) -> Layout {
-    let width = width.max(16);
+/// Visual lines of `blocks[range]` (block indices stay global: the blank
+/// line before a block depends on the block before it).
+fn build_lines(src: &str, blocks: &[Block], range: Range<usize>, width: u16) -> Vec<VisualLine> {
     let mut b = Builder {
         src,
         width,
         lines: Vec::new(),
     };
-    for (bi, block) in blocks.iter().enumerate() {
+    for bi in range {
+        let block = &blocks[bi];
         if bi > 0 {
             // block ranges may swallow trailing newlines/blank lines; the last
             // span's end is the reliable "end of visible content" marker
@@ -621,16 +628,109 @@ pub fn layout(src: &str, blocks: &[Block], width: u16) -> Layout {
             BlockKind::Table { .. } => b.table(bi, block),
         }
     }
-    if b.lines.is_empty() {
-        b.lines.push(VisualLine {
+    b.lines
+}
+
+/// Builds a formatted, source-mapped layout for parsed Markdown blocks.
+pub fn layout(src: &str, blocks: &[Block], width: u16) -> Layout {
+    let width = width.max(16);
+    let mut lines = build_lines(src, blocks, 0..blocks.len(), width);
+    if lines.is_empty() {
+        lines.push(VisualLine {
             block: 0,
             anchor: 0,
             segments: Vec::new(),
         });
     }
-    Layout {
-        lines: b.lines,
+    let mut l = Layout {
+        lines,
         width,
+        first_line: Vec::new(),
+        block_end: Vec::new(),
+    };
+    l.reindex(blocks);
+    l
+}
+
+fn shift(v: usize, delta: isize) -> usize {
+    (v as isize + delta) as usize
+}
+
+impl Layout {
+    /// Rebuilds the block -> line index.
+    fn reindex(&mut self, blocks: &[Block]) {
+        self.block_end = blocks.iter().map(|b| b.range.end).collect();
+        self.first_line = vec![self.lines.len(); blocks.len() + 1];
+        for (i, line) in self.lines.iter().enumerate().rev() {
+            if line.block < blocks.len() {
+                self.first_line[line.block] = i;
+            }
+        }
+        // a block without lines starts where the next block starts
+        for k in (0..blocks.len()).rev() {
+            self.first_line[k] = self.first_line[k].min(self.first_line[k + 1]);
+        }
+    }
+
+    /// Updates the layout after the block list changed as `old` -> `new`
+    /// (see [`crate::md::model::Splice`]): only the new blocks and the
+    /// block after them are laid out again; the lines after them move by
+    /// `delta` bytes. `blocks` is the new block list. Returns false when
+    /// the layout does not match the splice (the caller lays out in full).
+    pub fn splice(
+        &mut self,
+        src: &str,
+        blocks: &[Block],
+        old: Range<usize>,
+        new: Range<usize>,
+        delta: isize,
+    ) -> bool {
+        let n_old = self.block_end.len();
+        if n_old == 0
+            || blocks.is_empty()
+            || old.start != new.start
+            || old.end > n_old
+            || new.end > blocks.len()
+            || n_old - old.end != blocks.len() - new.end
+        {
+            return false;
+        }
+        // the block after the splice gets its blank line from the last
+        // spliced block, so it is laid out again too
+        let o_end = (old.end + 1).min(n_old);
+        let n_end = (new.end + 1).min(blocks.len());
+        let lo = self.first_line[new.start];
+        let hi = self.first_line[o_end];
+        let fresh = build_lines(src, blocks, new.start..n_end, self.width);
+        let block_shift = n_end as isize - o_end as isize;
+        for line in &mut self.lines[hi..] {
+            line.block = shift(line.block, block_shift);
+            line.anchor = shift(line.anchor, delta);
+            for seg in &mut line.segments {
+                match &mut seg.source {
+                    SourceMap::Linear(r) => *r = shift(r.start, delta)..shift(r.end, delta),
+                    SourceMap::Anchor(a) => *a = shift(*a, delta),
+                }
+            }
+        }
+        self.lines.splice(lo..hi, fresh);
+        if self.lines.is_empty() {
+            return false;
+        }
+        self.reindex(blocks);
+        true
+    }
+
+    /// The first line that can hold a source position at or after
+    /// `offset`: the first line of the first block that does not end
+    /// before it (the last block's lines when all end before it).
+    fn scan_start(&self, offset: usize) -> usize {
+        let n = self.block_end.len();
+        if n == 0 {
+            return 0;
+        }
+        let k = self.block_end.partition_point(|&e| e < offset).min(n - 1);
+        self.first_line[k].min(self.lines.len())
     }
 }
 
@@ -640,23 +740,40 @@ impl Layout {
     /// Project a source offset to (row, col). Offsets inside concealed
     /// syntax snap to the nearest visible position, preferring the right.
     pub fn visual_of(&self, src: &str, offset: usize) -> (usize, u16) {
-        let mut after: Option<(usize, u16)> = None;
-        let mut last = (0usize, 0u16);
-        for (row, line) in self.lines.iter().enumerate() {
+        // no line before the scan start holds `offset` or a later position
+        let start = self.scan_start(offset);
+        let mut last = None;
+        for (row, line) in self.lines.iter().enumerate().skip(start) {
             for seg in &line.segments {
                 if let SourceMap::Linear(r) = &seg.source {
                     if r.start <= offset && offset <= r.end {
                         let col = seg.col + width_up_to(src, r, &seg.text, offset);
                         return (row, col);
                     }
-                    if after.is_none() && r.start > offset {
-                        after = Some((row, seg.col));
+                    if r.start > offset {
+                        return (row, seg.col);
                     }
-                    last = (row, seg.end_col());
+                    last = Some((row, seg.end_col()));
                 }
             }
         }
-        after.unwrap_or(last)
+        last.unwrap_or_else(|| self.last_position(start))
+    }
+
+    /// The end of the last verbatim segment before line `before`.
+    fn last_position(&self, before: usize) -> (usize, u16) {
+        let lines = &self.lines[..before.min(self.lines.len())];
+        for (row, line) in lines.iter().enumerate().rev() {
+            let seg = line
+                .segments
+                .iter()
+                .rev()
+                .find(|s| matches!(s.source, SourceMap::Linear(_)));
+            if let Some(seg) = seg {
+                return (row, seg.end_col());
+            }
+        }
+        (0, 0)
     }
 
     /// Resolve a visual position to a source offset — the canonical one.
@@ -714,9 +831,18 @@ impl Layout {
 
     /// True when the caret can sit at `offset` in this layout.
     pub fn is_caret(&self, offset: usize) -> bool {
-        self.lines.iter().flat_map(|l| &l.segments).any(|seg| {
-            matches!(&seg.source, SourceMap::Linear(r) if r.start <= offset && offset <= r.end)
-        })
+        let start = self.scan_start(offset);
+        for seg in self.lines[start..].iter().flat_map(|l| &l.segments) {
+            if let SourceMap::Linear(r) = &seg.source {
+                if r.start <= offset && offset <= r.end {
+                    return true;
+                }
+                if r.start > offset {
+                    return false;
+                }
+            }
+        }
+        false
     }
 
     /// Source bytes of the visible grapheme whose cells end exactly at

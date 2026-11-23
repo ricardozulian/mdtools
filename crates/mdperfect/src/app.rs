@@ -59,9 +59,11 @@ pub struct App {
     /// Set after a confirmed quit request.
     pub want_quit: bool,
     status_msg: Option<String>,
-    /// Markup-view highlight ranges, cached per buffer version.
+    /// Markup-view highlight ranges of the source window `hl_range`,
+    /// cached per buffer version (only text near the screen is highlighted).
     highlights: Vec<(Range<usize>, Hl)>,
     hl_version: u64,
+    hl_range: Range<usize>,
     formatted: Formatted,
     markup: CellMarkup,
     clipboard: Clipboard,
@@ -103,6 +105,7 @@ impl App {
             status_msg: is_new.then(|| "New file".to_string()),
             highlights: Vec::new(),
             hl_version: u64::MAX,
+            hl_range: 0..0,
             formatted: Formatted::new(),
             markup: CellMarkup::default(),
             clipboard: Clipboard::new(),
@@ -280,9 +283,9 @@ impl App {
                     + offset_at_visual_col(buf.line(line), self.scroll_col + x as usize)
             }
             ViewMode::Formatted => {
-                let blocks = self.ed.blocks();
+                let doc = self.ed.doc();
                 self.formatted
-                    .ensure_with(&self.ed.buffer, &blocks, self.view_cols);
+                    .ensure_doc(&self.ed.buffer, &doc, self.view_cols);
                 self.formatted
                     .offset_at(self.ed.buffer.text(), self.formatted.scroll + row, x)
             }
@@ -319,9 +322,9 @@ impl App {
                     (self.scroll_row as isize + delta as isize).clamp(0, max as isize) as usize;
             }
             ViewMode::Formatted => {
-                let blocks = self.ed.blocks();
+                let doc = self.ed.doc();
                 self.formatted
-                    .ensure_with(&self.ed.buffer, &blocks, self.view_cols);
+                    .ensure_doc(&self.ed.buffer, &doc, self.view_cols);
                 let max = self.formatted.line_count().saturating_sub(1);
                 self.formatted.scroll = (self.formatted.scroll as isize + delta as isize)
                     .clamp(0, max as isize) as usize;
@@ -1100,15 +1103,7 @@ impl App {
                 if self.follow_cursor {
                     self.ensure_visible(w as usize, view_rows);
                 }
-                if self.hl_version != self.ed.buffer.version() {
-                    let buf = &self.ed.buffer;
-                    self.highlights = if self.ed.is_yaml() {
-                        crate::md::yaml::yaml_highlights(buf.text(), 0..buf.len())
-                    } else {
-                        highlight::highlights(buf.text())
-                    };
-                    self.hl_version = buf.version();
-                }
+                self.ensure_highlights(view_rows);
                 self.draw_text_area(screen, 1, w, view_rows);
                 let buf = &self.ed.buffer;
                 let line = buf.line_of(self.ed.cursor);
@@ -1119,8 +1114,8 @@ impl App {
                     .then(|| (x as u16, row as u16 + 1))
             }
             ViewMode::Formatted => {
-                let blocks = self.ed.blocks();
-                self.formatted.ensure_with(&self.ed.buffer, &blocks, w);
+                let doc = self.ed.doc();
+                self.formatted.ensure_doc(&self.ed.buffer, &doc, w);
                 if self.follow_cursor {
                     self.formatted
                         .ensure_visible(self.ed.buffer.text(), self.ed.cursor, view_rows);
@@ -1192,6 +1187,42 @@ impl App {
             }
             Focus::Menu(_) | Focus::Dialog(_) => screen.set_cursor(None),
         }
+    }
+
+    /// Highlights the source around the visible markup lines. A keystroke
+    /// re-highlights only this window (cut at safe block boundaries, so it
+    /// matches a whole-document pass), not the whole document.
+    fn ensure_highlights(&mut self, view_rows: usize) {
+        /// Lines highlighted above and below the screen, so scrolling a
+        /// little does not need a new pass.
+        const MARGIN: usize = 200;
+        let buf = &self.ed.buffer;
+        let last = buf.line_count() - 1;
+        let first_vis = self.scroll_row.min(last);
+        let last_vis = (self.scroll_row + view_rows).min(last);
+        let vis = buf.line_start(first_vis)..buf.line_range(last_vis).end;
+        if self.hl_version == buf.version()
+            && self.hl_range.start <= vis.start
+            && vis.end <= self.hl_range.end
+        {
+            return;
+        }
+        let start = buf.line_start(first_vis.saturating_sub(MARGIN));
+        let end = buf.line_range((last_vis + MARGIN).min(last)).end;
+        let window = if self.ed.is_yaml() {
+            start..end
+        } else {
+            let blocks = self.ed.blocks();
+            highlight::safe_window(self.ed.buffer.text(), &blocks, start, end)
+        };
+        let text = self.ed.buffer.text();
+        self.highlights = if self.ed.is_yaml() {
+            crate::md::yaml::yaml_highlights(text, window.clone())
+        } else {
+            highlight::highlights_range(text, window.clone())
+        };
+        self.hl_range = window;
+        self.hl_version = self.ed.buffer.version();
     }
 
     /// Per-byte styles for one markup-view line: base text style with
@@ -2030,5 +2061,73 @@ mod tests {
         a.focus = Focus::Menu(MenuState::new(0));
         a.draw(&mut screen);
         assert!(screen.row_text(5).contains("Resize terminal"));
+    }
+
+    // -------------------------------------------------- performance
+
+    fn big_doc() -> String {
+        let chunk = "## Section heading\n\nSome **bold** text, *italic* words, `code` and a [link](http://example.com) in a paragraph that is long enough to wrap a few times on a normal page width.\n\n- item one\n- [x] done item\n- item three with more words\n\n> a quoted line\n> and another\n\n```\nfn main() {\n    println!(\"hi\");\n}\n```\n\n| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n\n";
+        chunk.repeat(1_000_000 / chunk.len() + 1)
+    }
+
+    /// Keystroke + redraw latency on a 1 MB document in both views. Run
+    /// with `cargo test -p mdperfect --release -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn perf_keystroke_on_1mb() {
+        use std::time::Instant;
+        for view in [ViewMode::Formatted, ViewMode::Markup] {
+            let mut a = app_with(&big_doc());
+            a.ed.view = view;
+            let mut screen = Screen::new(120, 40);
+            a.draw(&mut screen);
+            a.ed.cursor = a.ed.buffer.text()[..a.ed.buffer.len() / 2]
+                .rfind("paragraph")
+                .unwrap();
+            a.draw(&mut screen);
+            let mut times = Vec::new();
+            for i in 0..40 {
+                let t = Instant::now();
+                a.handle(Action::Insert(if i % 5 == 4 { ' ' } else { 'x' }));
+                a.draw(&mut screen);
+                times.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            let t = Instant::now();
+            a.handle(Action::Move {
+                motion: Motion::Down,
+                select: false,
+            });
+            a.draw(&mut screen);
+            let t_move = t.elapsed().as_secs_f64() * 1000.0;
+            // breakdown of one keystroke
+            let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+            let at = a.ed.cursor;
+            let t = Instant::now();
+            a.ed.buffer.replace(at..at, "y");
+            let t_replace = ms(t);
+            let t = Instant::now();
+            let doc = a.ed.doc();
+            let t_model = ms(t);
+            let t = Instant::now();
+            if view == ViewMode::Formatted {
+                let w = a.view_cols;
+                a.formatted.ensure_doc(&a.ed.buffer, &doc, w);
+            }
+            let t_layout = ms(t);
+            let t = Instant::now();
+            a.draw(&mut screen);
+            let t_draw = ms(t);
+            eprintln!(
+                "{view:?} breakdown: buffer {t_replace:.2} ms, parse model {t_model:.2} ms, layout {t_layout:.2} ms, draw {t_draw:.2} ms"
+            );
+            times.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            eprintln!(
+                "{view:?}: keystroke+draw p50 {:.2} ms, p90 {:.2} ms, max {:.2} ms; caret down {t_move:.2} ms ({} bytes)",
+                times[times.len() / 2],
+                times[times.len() * 9 / 10],
+                times[times.len() - 1],
+                a.ed.buffer.len()
+            );
+        }
     }
 }

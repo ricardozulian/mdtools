@@ -167,25 +167,8 @@ impl MarkupView {
         let mut end = buffer.line_range(last).end;
         if !self.yaml {
             // widen to top-level blocks that follow a blank line
-            let safe = |b: &Block, src: &str| {
-                b.quote_depth == 0
-                    && b.list.is_none()
-                    && (b.range.start == 0 || src[..b.range.start].ends_with("\n\n"))
-            };
-            let src = buffer.text();
-            let bi = self.blocks.partition_point(|b| b.range.start <= start);
-            start = self.blocks[..bi]
-                .iter()
-                .rev()
-                .find(|b| safe(b, src))
-                .map(|b| b.range.start)
-                .unwrap_or(0);
-            let bj = self.blocks.partition_point(|b| b.range.start <= end);
-            end = self.blocks[bj..]
-                .iter()
-                .find(|b| safe(b, src))
-                .map(|b| b.range.start)
-                .unwrap_or(src.len());
+            let w = highlight::safe_window(buffer.text(), &self.blocks, start, end);
+            (start, end) = (w.start, w.end);
         }
         let hls = if self.yaml {
             yaml::yaml_highlights(buffer.text(), start..end)

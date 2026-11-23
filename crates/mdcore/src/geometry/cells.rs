@@ -44,10 +44,7 @@ impl CellView {
     pub fn new() -> Self {
         CellView {
             blocks: Arc::new(Vec::new()),
-            layout: Layout {
-                lines: Vec::new(),
-                width: 0,
-            },
+            layout: Layout::default(),
             version: u64::MAX,
             scroll: 0,
             width: 80,
@@ -71,6 +68,39 @@ impl CellView {
             return;
         }
         self.relayout(buffer, Arc::clone(blocks), width);
+    }
+
+    /// Brings the layout up to `doc`: when the block list changed by a
+    /// known splice from the version laid out, only the changed blocks are
+    /// laid out again; otherwise the whole document is.
+    pub fn ensure_doc(&mut self, buffer: &TextBuffer, doc: &DocBlocks, width: u16) {
+        if self.version == buffer.version() && self.layout.width == width.max(16) {
+            return;
+        }
+        if let Some(sp) = &doc.splice
+            && doc.version == buffer.version()
+            && sp.from == self.version
+            && sp.to == doc.version
+            && self.layout.width == width.max(16)
+            && self.layout.splice(
+                buffer.text(),
+                &doc.blocks,
+                sp.old.clone(),
+                sp.new.clone(),
+                sp.delta,
+            )
+        {
+            self.blocks = Arc::clone(&doc.blocks);
+            self.version = buffer.version();
+            #[cfg(test)]
+            debug_assert_eq!(
+                self.layout.lines,
+                layout::layout(buffer.text(), &doc.blocks, width).lines,
+                "incremental layout differs from a full layout"
+            );
+            return;
+        }
+        self.relayout(buffer, Arc::clone(&doc.blocks), width);
     }
 
     fn relayout(&mut self, buffer: &TextBuffer, blocks: Arc<Vec<Block>>, width: u16) {
@@ -149,7 +179,7 @@ impl CellView {
 impl Geometry for CellView {
     fn sync(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
         let width = self.width;
-        self.ensure_with(buffer, &doc.blocks, width);
+        self.ensure_doc(buffer, doc, width);
     }
 
     fn snap(&mut self, buffer: &TextBuffer, offset: usize) -> usize {
@@ -388,5 +418,117 @@ mod tests {
             f.blocks[0].kind,
             crate::md::parse::BlockKind::Heading(1)
         ));
+    }
+
+    /// Deterministic pseudo-random numbers (no dependency).
+    struct Lcg(u64);
+    impl Lcg {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 33) % n.max(1) as u64) as usize
+        }
+    }
+
+    const CORPUS: &str = "# Title\n\nSome **bold** and *it* text that wraps a little.\n\n- one\n- two\n  more\n\n1. a\n2. b\n\n> quote\n> more\n\npara\nline\n\n```\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\n    indented\n\nlast para\n";
+
+    const TOKENS: &[&str] = &[
+        "x", " ", "\n", "\n\n", "**", "*", "`", "```", "- ", "> ", "# ", "|", "---", "1. ",
+        "    ", "word", "é", "日本", "\t",
+    ];
+
+    /// The lookups before the block index: a scan of every line.
+    fn visual_of_by_scan(l: &Layout, src: &str, offset: usize) -> (usize, u16) {
+        let mut after = None;
+        let mut last = (0usize, 0u16);
+        for (row, line) in l.lines.iter().enumerate() {
+            for seg in &line.segments {
+                if let layout::SourceMap::Linear(r) = &seg.source {
+                    if r.start <= offset && offset <= r.end {
+                        let mut f = Layout::default();
+                        f.lines = vec![line.clone()];
+                        return (row, f.visual_of(src, offset).1);
+                    }
+                    if after.is_none() && r.start > offset {
+                        after = Some((row, seg.col));
+                    }
+                    last = (row, seg.col + seg.width());
+                }
+            }
+        }
+        after.unwrap_or(last)
+    }
+
+    fn is_caret_by_scan(l: &Layout, offset: usize) -> bool {
+        l.lines.iter().flat_map(|l| &l.segments).any(|seg| {
+            matches!(&seg.source, layout::SourceMap::Linear(r) if r.start <= offset && offset <= r.end)
+        })
+    }
+
+    #[test]
+    fn indexed_lookups_match_a_full_scan() {
+        let src = CORPUS.repeat(3);
+        let buffer = TextBuffer::from_string(src.clone());
+        for width in [16u16, 30, 80] {
+            let mut f = CellView::new();
+            f.ensure(&buffer, width);
+            for off in 0..=src.len() {
+                if !src.is_char_boundary(off) {
+                    continue;
+                }
+                assert_eq!(
+                    f.layout.visual_of(&src, off),
+                    visual_of_by_scan(&f.layout, &src, off),
+                    "visual_of({off}) at width {width}"
+                );
+                assert_eq!(
+                    f.layout.is_caret(off),
+                    is_caret_by_scan(&f.layout, off),
+                    "is_caret({off}) at width {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn random_edits_lay_out_like_a_full_layout() {
+        // CellView::ensure_doc asserts incremental == full layout in tests
+        use crate::md::model::DocModel;
+        let mut rng = Lcg(7);
+        let mut incremental = 0;
+        for round in 0..30 {
+            let mut buf = TextBuffer::from_string(CORPUS.repeat(1 + round % 3));
+            let mut model = DocModel::new();
+            let mut view = CellView::new();
+            let width = [20u16, 40, 80][round % 3];
+            let doc = model.update(&mut buf).clone();
+            view.ensure_doc(&buf, &doc, width);
+            for _ in 0..150 {
+                let len = buf.len();
+                let mut at = rng.below(len + 1);
+                while !buf.text().is_char_boundary(at) {
+                    at -= 1;
+                }
+                if rng.below(3) == 0 && at < len {
+                    let mut end = (at + 1 + rng.below(6)).min(len);
+                    while !buf.text().is_char_boundary(end) {
+                        end += 1;
+                    }
+                    buf.replace(at..end, "");
+                } else {
+                    buf.replace(at..at, TOKENS[rng.below(TOKENS.len())]);
+                }
+                if rng.below(4) != 0 {
+                    let doc = model.update(&mut buf).clone();
+                    if doc.splice.as_ref().is_some_and(|s| s.from == view.version) {
+                        incremental += 1;
+                    }
+                    view.ensure_doc(&buf, &doc, width);
+                }
+            }
+        }
+        assert!(incremental > 1000, "only {incremental} incremental layouts");
     }
 }

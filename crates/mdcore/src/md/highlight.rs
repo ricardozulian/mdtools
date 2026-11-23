@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag};
 
-use crate::md::parse::{front_matter, options};
+use crate::md::parse::{Block, front_matter, options};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 /// Semantic source-highlight category.
@@ -47,6 +47,30 @@ pub enum Hl {
 /// spans refine outer ones.
 pub fn highlights(full: &str) -> Vec<(Range<usize>, Hl)> {
     highlights_range(full, 0..full.len())
+}
+
+/// The byte range to highlight for a view of `start..end`: widened to the
+/// nearest safe block boundaries (top-level blocks that follow a blank
+/// line, see [`crate::md::model`]), so [`highlights_range`] over it gives
+/// the same result as a whole-document pass. `blocks` must describe `full`.
+pub fn safe_window(full: &str, blocks: &[Block], start: usize, end: usize) -> Range<usize> {
+    let safe = |b: &Block| {
+        b.quote_depth == 0
+            && b.list.is_none()
+            && (b.range.start == 0 || full[..b.range.start].ends_with("\n\n"))
+    };
+    let bi = blocks.partition_point(|b| b.range.start <= start);
+    let start = blocks[..bi]
+        .iter()
+        .rev()
+        .find(|b| safe(b))
+        .map_or(0, |b| b.range.start);
+    let bj = blocks.partition_point(|b| b.range.start <= end);
+    let end = blocks[bj..]
+        .iter()
+        .find(|b| safe(b))
+        .map_or(full.len(), |b| b.range.start);
+    start..end
 }
 
 /// Highlights of `full[range]` parsed on its own (offsets into `full`).
