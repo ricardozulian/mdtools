@@ -66,6 +66,11 @@ impl CellView {
         self.relayout(buffer, &blocks, width);
     }
 
+    /// True when a layout at `width` exists (maybe for an older version).
+    pub fn has_layout(&self, width: u16) -> bool {
+        self.version != u64::MAX && self.layout.width == width.max(16)
+    }
+
     /// The blocks laid out (empty after the document changed, until the
     /// next sync).
     pub fn blocks(&self) -> Arc<Vec<Block>> {

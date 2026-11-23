@@ -1105,6 +1105,13 @@ impl App {
                 }
                 self.ensure_highlights(view_rows);
                 self.draw_text_area(screen, 1, w, view_rows);
+                // keep the hidden formatted layout current (one small
+                // incremental step per edit), so Ctrl+W does not lay out
+                // the whole document again
+                if self.formatted.has_layout(w) {
+                    let doc = self.ed.doc();
+                    self.formatted.ensure_doc(&self.ed.buffer, &doc, w);
+                }
                 let buf = &self.ed.buffer;
                 let line = buf.line_of(self.ed.cursor);
                 let col = visual_col(buf.line(line), self.ed.cursor - buf.line_start(line));
@@ -2063,6 +2070,26 @@ mod tests {
         assert!(screen.row_text(5).contains("Resize terminal"));
     }
 
+    #[test]
+    fn hidden_formatted_layout_follows_markup_edits() {
+        let src = "# T\n\npara one\n\n- a\n- b\n\n```\nc\n```\n\npara two\n".repeat(5);
+        let mut a = fmt_app(&src);
+        let mut screen = Screen::new(60, 20);
+        a.draw(&mut screen);
+        a.ed.view = ViewMode::Markup;
+        a.ed.cursor = src.find("para two").unwrap();
+        for c in "new **words**\n\n- x".chars() {
+            match c {
+                '\n' => a.handle(Action::Enter),
+                c => a.handle(Action::Insert(c)),
+            }
+            a.draw(&mut screen);
+        }
+        let blocks = a.ed.blocks();
+        let full = crate::md::layout::layout(a.ed.buffer.text(), &blocks, 60);
+        assert_eq!(a.formatted.layout.lines, full.lines);
+    }
+
     // -------------------------------------------------- performance
 
     fn big_doc() -> String {
@@ -2078,8 +2105,11 @@ mod tests {
         use std::time::Instant;
         for view in [ViewMode::Formatted, ViewMode::Markup] {
             let mut a = app_with(&big_doc());
-            a.ed.view = view;
+            // the formatted view was shown once (it then has a layout)
+            a.ed.view = ViewMode::Formatted;
             let mut screen = Screen::new(120, 40);
+            a.draw(&mut screen);
+            a.ed.view = view;
             a.draw(&mut screen);
             a.ed.cursor = a.ed.buffer.text()[..a.ed.buffer.len() / 2]
                 .rfind("paragraph")
@@ -2120,6 +2150,11 @@ mod tests {
             eprintln!(
                 "{view:?} breakdown: buffer {t_replace:.2} ms, parse model {t_model:.2} ms, layout {t_layout:.2} ms, draw {t_draw:.2} ms"
             );
+            // Ctrl+W after typing in this view
+            let t = Instant::now();
+            a.handle(Action::ToggleView);
+            a.draw(&mut screen);
+            eprintln!("{view:?}: Ctrl+W + draw {:.2} ms", ms(t));
             times.sort_by(|x, y| x.partial_cmp(y).unwrap());
             eprintln!(
                 "{view:?}: keystroke+draw p50 {:.2} ms, p90 {:.2} ms, max {:.2} ms; caret down {t_move:.2} ms ({} bytes)",

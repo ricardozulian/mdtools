@@ -1326,6 +1326,17 @@ pub(crate) mod tests {
         eprintln!(
             "breakdown: replace {t_replace:.2} ms, full parse (reference) {t_parse:.2} ms, incremental model {t_blocks:.2} ms, view refresh {t_refresh:.2} ms"
         );
+        // a view that missed the edits (the hidden view at Ctrl+W)
+        let t = Instant::now();
+        let mut v2 = view(&ctx, 760.0);
+        v2.refresh(&ed.buffer, &blocks);
+        let r = v2.caret_rect(&ed.buffer, ed.cursor);
+        let first = v2.item_at_y((r.min.y - 400.0).max(0.0));
+        let last = v2.item_at_y(r.max.y + 400.0);
+        for bi in first..=last {
+            v2.geom(&ed.buffer, bi);
+        }
+        eprintln!("full refresh of a stale view (Ctrl+W): {:.2} ms", ms(t));
         times.sort_by(|a, b| a.partial_cmp(b).unwrap());
         eprintln!(
             "1 MB keystroke: p50 {:.2} ms, p90 {:.2} ms, max {:.2} ms ({} bytes)",
