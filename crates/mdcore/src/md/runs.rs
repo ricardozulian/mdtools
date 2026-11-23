@@ -85,10 +85,10 @@ pub fn flow_runs(src: &str, spans: &[Span], empty_at: usize) -> Vec<Run> {
                 let mut chunk_start = 0;
                 let mut is_ws: Option<bool> = None;
                 let emit = |runs: &mut Vec<Run>,
-                                pending: &mut Option<(usize, usize, u8)>,
-                                has_content: &mut bool,
-                                r: Range<usize>,
-                                ws: bool| {
+                            pending: &mut Option<(usize, usize, u8)>,
+                            has_content: &mut bool,
+                            r: Range<usize>,
+                            ws: bool| {
                     if ws {
                         if *has_content {
                             let head = src[r.clone()]
@@ -251,7 +251,10 @@ mod tests {
         let src = "one\ntwo  \nthree\n";
         let b = &parse(src)[0];
         let runs = block_runs(src, b);
-        assert!(runs.iter().any(|r| r.kind == RunKind::Synthetic && r.text == " "));
+        assert!(
+            runs.iter()
+                .any(|r| r.kind == RunKind::Synthetic && r.text == " ")
+        );
         assert!(runs.iter().any(|r| r.kind == RunKind::Break));
     }
 

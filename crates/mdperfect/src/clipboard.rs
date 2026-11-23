@@ -47,6 +47,15 @@ impl Clipboard {
         }
     }
 
+    /// Reads the clipboard's HTML (a copy from a browser, Word, mail), if
+    /// the native clipboard has some. OSC 52 sessions have none.
+    pub fn get_html(&mut self) -> Option<String> {
+        match &mut self.backend {
+            Backend::Arboard(c) => c.get().html().ok().filter(|h| !h.trim().is_empty()),
+            Backend::Osc52 => None,
+        }
+    }
+
     /// Puts a copy on the clipboard: its plain text, plus its HTML where
     /// the native clipboard takes rich text (a terminal pastes the plain
     /// text, a word processor the HTML). OSC 52 carries plain text only.

@@ -444,8 +444,8 @@ mod tests {
     const CORPUS: &str = "# Title\n\nSome **bold** and *it* text that wraps a little.\n\n- one\n- two\n  more\n\n1. a\n2. b\n\n> quote\n> more\n\npara\nline\n\n```\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\n    indented\n\nlast para\n";
 
     const TOKENS: &[&str] = &[
-        "x", " ", "\n", "\n\n", "**", "*", "`", "```", "- ", "> ", "# ", "|", "---", "1. ",
-        "    ", "word", "é", "日本", "\t",
+        "x", " ", "\n", "\n\n", "**", "*", "`", "```", "- ", "> ", "# ", "|", "---", "1. ", "    ",
+        "word", "é", "日本", "\t",
     ];
 
     /// The lookups before the block index: a scan of every line.
@@ -554,7 +554,11 @@ mod tests {
         for c in ["y", "z", " "] {
             ed.exec(EditCmd::Insert(c.into()), &mut v);
         }
-        assert_eq!(ed.doc().blocks.as_ptr(), before, "the block list was copied");
+        assert_eq!(
+            ed.doc().blocks.as_ptr(),
+            before,
+            "the block list was copied"
+        );
         // the view still sees the current blocks after its sync
         let doc = ed.doc();
         v.sync(&ed.buffer, &doc);

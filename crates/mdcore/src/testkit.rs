@@ -91,13 +91,21 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
 
     // ---------------------------------------------------- Enter
     {
-        let mut c = case("Enter in a paragraph starts a new paragraph", "hello world\n", make);
+        let mut c = case(
+            "Enter in a paragraph starts a new paragraph",
+            "hello world\n",
+            make,
+        );
         c.ed.cursor = 5;
         c.run(EditCmd::Enter);
         c.expect_text("hello\n\n world\n");
     }
     {
-        let mut c = case("Enter continues a list; Enter on an empty item exits", "- one\n- two\n", make);
+        let mut c = case(
+            "Enter continues a list; Enter on an empty item exits",
+            "- one\n- two\n",
+            make,
+        );
         c.ed.cursor = 5;
         c.run(EditCmd::Enter);
         c.expect_text("- one\n- \n- two\n");
@@ -128,34 +136,54 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
     // ---------------------------------------------------- Backspace / Delete
     {
         let src = "a **bold** c\n";
-        let mut c = case("Backspace removes the visible grapheme, not delimiters", src, make);
+        let mut c = case(
+            "Backspace removes the visible grapheme, not delimiters",
+            src,
+            make,
+        );
         c.ed.cursor = src.find("bold").unwrap() + 4;
         c.run(EditCmd::Backspace);
         c.expect_text("a **bol** c\n");
     }
     {
         let src = "a **bold** c\n";
-        let mut c = case("Delete removes the visible grapheme, not delimiters", src, make);
+        let mut c = case(
+            "Delete removes the visible grapheme, not delimiters",
+            src,
+            make,
+        );
         c.ed.cursor = src.find("**").unwrap();
         c.run(EditCmd::Delete);
         c.expect_text("a **old** c\n");
     }
     {
-        let mut c = case("Backspace at a paragraph start joins blocks", "para one\n\npara two\n", make);
+        let mut c = case(
+            "Backspace at a paragraph start joins blocks",
+            "para one\n\npara two\n",
+            make,
+        );
         c.ed.cursor = 10;
         c.run(EditCmd::Backspace);
         c.expect_text("para onepara two\n");
         c.expect_cursor(8);
     }
     {
-        let mut c = case("Delete at a paragraph end joins blocks", "para one\n\npara two\n", make);
+        let mut c = case(
+            "Delete at a paragraph end joins blocks",
+            "para one\n\npara two\n",
+            make,
+        );
         c.ed.cursor = 8;
         c.run(EditCmd::Delete);
         c.expect_text("para onepara two\n");
         c.expect_cursor(8);
     }
     {
-        let mut c = case("Backspace at an item start removes the marker", "- one\n- two\n", make);
+        let mut c = case(
+            "Backspace at an item start removes the marker",
+            "- one\n- two\n",
+            make,
+        );
         c.ed.cursor = 8;
         c.run(EditCmd::Backspace);
         c.expect_text("- one\ntwo\n");
@@ -197,7 +225,11 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
     }
     {
         let src = "| a | b |\n|---|---|\n| 1 | 2 |\n";
-        let mut c = case("tables are read-only for format and insert commands", src, make);
+        let mut c = case(
+            "tables are read-only for format and insert commands",
+            src,
+            make,
+        );
         for cmd in [
             EditCmd::InsertRule,
             EditCmd::InsertCodeBlock,
@@ -222,7 +254,11 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
 
     // ---------------------------------------------------- formatting in the formatted view
     {
-        let mut c = case("bold toggles twice back to the source", "**hello** world", make);
+        let mut c = case(
+            "bold toggles twice back to the source",
+            "**hello** world",
+            make,
+        );
         c.ed.anchor = Some(0); // canonical left edge of the run
         c.ed.cursor = 7;
         c.run(EditCmd::Inline(Inline::Bold));

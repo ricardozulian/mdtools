@@ -134,6 +134,17 @@ pub enum EditCmd {
     /// Insert clipboard text (CRLF is normalized). When the text is this
     /// editor's last copy, its Markdown form goes in instead.
     Paste(String),
+    /// Paste from a clipboard that also holds HTML (a web page, Word,
+    /// Google Docs): HTML with structure comes in as Markdown; otherwise
+    /// like [`EditCmd::Paste`].
+    PasteHtml {
+        /// The clipboard's plain text.
+        text: String,
+        /// The clipboard's HTML.
+        html: String,
+    },
+    /// Insert clipboard text exactly as it is (Paste as Plain Text).
+    PastePlain(String),
     /// Toggle an inline style on the selection.
     Inline(Inline),
     /// Set the caret line's heading level; 0 makes it normal text.
@@ -233,7 +244,9 @@ impl Notice {
             }
             Notice::TabOnlyInCode => "Tab indents only inside code blocks (Formatted view)".into(),
             Notice::NothingSelected => "Nothing selected".into(),
-            Notice::SelectIndentedLines => "Select indented lines first (2 spaces per level)".into(),
+            Notice::SelectIndentedLines => {
+                "Select indented lines first (2 spaces per level)".into()
+            }
             Notice::NoContentLines => "Selection has no content lines".into(),
             Notice::NotFound(q) => format!("\"{q}\" not found"),
             Notice::NoSearch => "Nothing to repeat — use Find first".into(),
@@ -575,26 +588,9 @@ impl Editor {
                     self.apply_edit(sel, "");
                 }
             },
-            EditCmd::Paste(text) => {
-                let mut text = normalize_newlines(&text);
-                // our own copy comes back as Markdown, except into code
-                if let Some(c) = &self.last_copy
-                    && c.plain == text
-                {
-                    let at = self.sel_range().map_or(self.cursor, |s| s.start);
-                    let in_code = self.cur.iter().any(|b| {
-                        b.kind == BlockKind::CodeBlock && b.range.start < at && at < b.range.end
-                    });
-                    if !in_code {
-                        text = c.markdown.clone();
-                    }
-                }
-                if formatted {
-                    self.formatted_insert(&text, geo);
-                } else {
-                    self.insert_text(&text);
-                }
-            }
+            EditCmd::Paste(text) => self.paste(&text, None, true, geo),
+            EditCmd::PasteHtml { text, html } => self.paste(&text, Some(&html), true, geo),
+            EditCmd::PastePlain(text) => self.paste(&text, None, false, geo),
             EditCmd::Inline(style) => self.toggle_inline(style.delim(), geo),
             EditCmd::Heading(level) => self.set_heading(level, geo),
             EditCmd::InsertRule => self.insert_paragraph("---", 0, geo),
@@ -657,6 +653,49 @@ impl Editor {
             clipboard,
             edited: self.buffer.version() != version,
         }
+    }
+
+    /// Inserts pasted text. With `rich`, the editor's own last copy comes
+    /// back as its Markdown, and clipboard HTML with structure comes in as
+    /// Markdown; a paste into a code block is always the plain text.
+    fn paste(&mut self, text: &str, html: Option<&str>, rich: bool, geo: &mut dyn Geometry) {
+        let text = normalize_newlines(text);
+        let sel = self.sel_range().unwrap_or(self.cursor..self.cursor);
+        let in_code = self.cur.iter().any(|b| {
+            b.kind == BlockKind::CodeBlock && b.range.start < sel.start && sel.start < b.range.end
+        });
+        let mut insert = text.clone();
+        if rich && !in_code {
+            if let Some(c) = self.last_copy.as_ref().filter(|c| c.plain == text) {
+                insert = c.markdown.clone();
+            } else if let Some(md) = html.and_then(crate::md::html::html_to_markdown) {
+                insert = self.fit_blocks(md, &sel);
+            }
+        }
+        if self.view == ViewMode::Formatted {
+            self.formatted_insert(&insert, geo);
+        } else {
+            self.insert_text(&insert);
+        }
+    }
+
+    /// Markdown with several blocks gets blank lines to the text around
+    /// `sel` on its line, so it does not merge into that paragraph.
+    fn fit_blocks(&self, md: String, sel: &Range<usize>) -> String {
+        if !md.contains('\n') {
+            return md;
+        }
+        let src = self.buffer.text();
+        let line_start = src[..sel.start].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = src[sel.end..].find('\n').map_or(src.len(), |i| sel.end + i);
+        let mut out = md;
+        if !src[line_start..sel.start].trim().is_empty() {
+            out.insert_str(0, "\n\n");
+        }
+        if !src[sel.end..line_end].trim().is_empty() {
+            out.push_str("\n\n");
+        }
+        out
     }
 
     // ------------------------------------------------------------ primitives

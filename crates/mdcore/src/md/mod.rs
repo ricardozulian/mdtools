@@ -2,6 +2,8 @@
 
 /// Source-view Markdown syntax highlighting.
 pub mod highlight;
+/// Clipboard HTML to Markdown, for a paste.
+pub mod html;
 /// Formatted-view visual layout and bidirectional source mapping.
 pub mod layout;
 /// Incremental block model (re-parses only around edits).

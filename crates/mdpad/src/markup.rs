@@ -635,7 +635,8 @@ mod tests {
     #[test]
     fn caret_point_round_trip_on_every_offset() {
         let ctx = ctx();
-        let src = "# Title\n\nsome **bold** text and a much longer line that wraps around\n- é 日本 👍🏽\n";
+        let src =
+            "# Title\n\nsome **bold** text and a much longer line that wraps around\n- é 日本 👍🏽\n";
         let buf = TextBuffer::from_string(src.into());
         for width in [120.0, 300.0, 800.0] {
             let mut v = view(&ctx, width);
@@ -690,7 +691,10 @@ mod tests {
         ed.cursor = 2;
         mv(&mut ed, &mut v, Motion::End);
         let end = ed.cursor;
-        assert!(end > 2 && end < long.len(), "End stops at the wrap, got {end}");
+        assert!(
+            end > 2 && end < long.len(),
+            "End stops at the wrap, got {end}"
+        );
         mv(&mut ed, &mut v, Motion::Home);
         assert_eq!(ed.cursor, 0);
     }

@@ -92,6 +92,23 @@ fn key_cmd(key: Key, m: Modifiers) -> Option<EditCmd> {
     }
 }
 
+/// The HTML on the system clipboard (a copy from a browser, Word, mail).
+pub fn clipboard_html() -> Option<String> {
+    arboard::Clipboard::new()
+        .ok()
+        .and_then(|mut c| c.get().html().ok())
+        .filter(|h| !h.trim().is_empty())
+}
+
+/// The paste command for clipboard text and, when present, its HTML (it
+/// comes in as Markdown when it has structure).
+pub fn paste_cmd(text: String, html: Option<String>) -> EditCmd {
+    match html {
+        Some(html) => EditCmd::PasteHtml { text, html },
+        None => EditCmd::Paste(text),
+    }
+}
+
 /// Word bounds around `offset` inside its line (double-click).
 fn word_at(ed: &Editor, offset: usize) -> Range<usize> {
     let buf = &ed.buffer;
@@ -158,7 +175,7 @@ pub fn show(
                     ..
                 } => key_cmd(key, modifiers),
                 Event::Text(t) if !t.chars().any(char::is_control) => Some(EditCmd::Insert(t)),
-                Event::Paste(t) => Some(EditCmd::Paste(t)),
+                Event::Paste(t) => Some(paste_cmd(t, clipboard_html())),
                 Event::Copy => Some(EditCmd::Copy),
                 Event::Cut => Some(EditCmd::Cut),
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
@@ -206,10 +223,7 @@ pub fn show(
             // page background over the visible part
             let page_rect = Rect::from_min_max(
                 pos2(page_x, origin.y + viewport.min.y),
-                pos2(
-                    page_x + page_w,
-                    origin.y + viewport.max.y.max(total),
-                ),
+                pos2(page_x + page_w, origin.y + viewport.max.y.max(total)),
             );
             ui.painter()
                 .rect_filled(page_rect, CornerRadius::ZERO, theme.page);
@@ -299,10 +313,8 @@ pub fn show(
 
             // ------------------------------------------------ caret, IME, follow
             let caret = view.caret_rect(&ed.buffer, ed.cursor);
-            let caret_screen = Rect::from_min_size(
-                to_screen(caret.min.to_vec2()),
-                vec2(2.0, caret.height()),
-            );
+            let caret_screen =
+                Rect::from_min_size(to_screen(caret.min.to_vec2()), vec2(2.0, caret.height()));
             if follow {
                 ui.scroll_to_rect(caret_screen.expand2(vec2(0.0, row_h)), None);
             }

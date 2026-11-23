@@ -101,7 +101,8 @@ fn is_refdef_line(line: &str) -> bool {
     let t = line.trim_start_matches(' ');
     line.len() - t.len() <= 3
         && t.starts_with('[')
-        && t.find("]:").is_some_and(|i| i > 1 && !t[1..i].contains(']'))
+        && t.find("]:")
+            .is_some_and(|i| i > 1 && !t[1..i].contains(']'))
 }
 
 fn has_refdefs(text: &str) -> bool {
@@ -322,7 +323,10 @@ mod tests {
     struct Lcg(u64);
     impl Lcg {
         fn next(&mut self) -> u64 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             self.0 >> 33
         }
         fn below(&mut self, n: usize) -> usize {
@@ -333,8 +337,8 @@ mod tests {
     const CORPUS: &str = "# Title\n\nSome **bold** and *it* text.\n\n- one\n- two\n  more\n\n1. a\n2. b\n\n> quote\n> more\n\npara\nline\n\n```\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\n    indented\n\nlast para\n";
 
     const TOKENS: &[&str] = &[
-        "x", " ", "\n", "\n\n", "**", "*", "`", "```", "- ", "> ", "# ", "|", "---", "1. ",
-        "    ", "[r]: u", "<!--", "word", "é", "日本", "\t",
+        "x", " ", "\n", "\n\n", "**", "*", "`", "```", "- ", "> ", "# ", "|", "---", "1. ", "    ",
+        "[r]: u", "<!--", "word", "é", "日本", "\t",
     ];
 
     #[test]
@@ -404,7 +408,9 @@ mod tests {
         let at = buf.text().find("para two").unwrap() + 4;
         buf.replace(at..at, "X");
         let doc = model.update(&mut buf).clone();
-        let sp = doc.splice.expect("edit inside a paragraph parses incrementally");
+        let sp = doc
+            .splice
+            .expect("edit inside a paragraph parses incrementally");
         assert!(sp.old.len() <= 4, "re-parsed {:?}", sp.old);
         assert_eq!(doc.blocks.len(), n);
         assert_eq!(sp.delta, 1);

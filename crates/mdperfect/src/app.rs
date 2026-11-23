@@ -15,8 +15,8 @@ use unicode_width::UnicodeWidthStr;
 use std::time::Instant;
 
 use mdcore::editor::{EditCmd, Editor, Inline, Notice, Outcome};
-use mdcore::recovery::{Recovery, Snapshot};
 use mdcore::geometry::cells::{CellMarkup, TAB_STOP, offset_at_visual_col, visual_col};
+use mdcore::recovery::{Recovery, Snapshot};
 
 use crate::clipboard::Clipboard;
 use crate::config::{self, Config};
@@ -254,9 +254,7 @@ impl App {
             Action::Cut => self.do_cut(),
             Action::Copy => self.do_copy(),
             Action::Paste => self.do_paste(),
-            Action::PasteText(text) => {
-                self.run(EditCmd::Paste(text));
-            }
+            Action::PasteText(text) => self.terminal_paste(text),
             Action::CopyBlock => self.do_copy_block(),
             Action::Find => self.execute(Command::Find),
             Action::ReplaceDlg => self.execute(Command::Replace),
@@ -380,13 +378,43 @@ impl App {
         }
     }
 
+    /// Ctrl+V / Edit → Paste: the clipboard's HTML comes in as Markdown
+    /// when it has structure (see [`EditCmd::PasteHtml`]).
     fn do_paste(&mut self) {
         match self.clipboard.get() {
-            Some(t) => {
-                self.run(EditCmd::Paste(t));
+            Some(text) => {
+                let cmd = match self.clipboard.get_html() {
+                    Some(html) => EditCmd::PasteHtml { text, html },
+                    None => EditCmd::Paste(text),
+                };
+                self.run(cmd);
             }
             None => self.set_status("Clipboard is empty or unavailable"),
         }
+    }
+
+    fn do_paste_plain(&mut self) {
+        match self.clipboard.get() {
+            Some(t) => {
+                self.run(EditCmd::PastePlain(t));
+            }
+            None => self.set_status("Clipboard is empty or unavailable"),
+        }
+    }
+
+    /// A terminal paste carries text only. When it is the text on the
+    /// local clipboard, that clipboard's HTML is used too.
+    fn terminal_paste(&mut self, text: String) {
+        let same = |a: &str, b: &str| a.replace("\r\n", "\n") == b.replace("\r\n", "\n");
+        let html = match self.clipboard.get() {
+            Some(clip) if same(&clip, &text) => self.clipboard.get_html(),
+            _ => None,
+        };
+        let cmd = match html {
+            Some(html) => EditCmd::PasteHtml { text, html },
+            None => EditCmd::Paste(text),
+        };
+        self.run(cmd);
     }
 
     // ------------------------------------------------------------ find/replace
@@ -878,6 +906,7 @@ impl App {
             Command::Cut => self.do_cut(),
             Command::Copy => self.do_copy(),
             Command::CopyBlock => self.do_copy_block(),
+            Command::PastePlain => self.do_paste_plain(),
             Command::Paste => self.do_paste(),
             Command::Find => {
                 let dlg = self.find_dialog_prefilled(false);

@@ -405,14 +405,21 @@ fn fenced(info: &str, code: &str) -> String {
         longest = longest.max(run);
     }
     let fence = "`".repeat((longest + 1).max(3));
-    let nl = if code.is_empty() || code.ends_with('\n') { "" } else { "\n" };
+    let nl = if code.is_empty() || code.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
     format!("{fence}{info}\n{code}{nl}{fence}")
 }
 
 /// Markdown rendered as an HTML fragment.
 pub fn html_of(md: &str) -> String {
     let mut out = String::new();
-    pulldown_cmark::html::push_html(&mut out, pulldown_cmark::Parser::new_ext(md, parse::options()));
+    pulldown_cmark::html::push_html(
+        &mut out,
+        pulldown_cmark::Parser::new_ext(md, parse::options()),
+    );
     out
 }
 
@@ -446,7 +453,11 @@ mod tests {
         let clip = copy(src, start..end);
         assert_eq!(clip.plain, "ls -la");
         assert_eq!(clip.markdown, "```sh\nls -la\n```");
-        assert!(clip.html.unwrap().contains("<pre><code class=\"language-sh\">ls -la"));
+        assert!(
+            clip.html
+                .unwrap()
+                .contains("<pre><code class=\"language-sh\">ls -la")
+        );
     }
 
     #[test]
@@ -543,6 +554,59 @@ mod tests {
         ed.cursor = src.find("```\n").unwrap() + 4;
         ed.exec(EditCmd::Paste("bold".into()), &mut v);
         assert_eq!(ed.buffer.text(), "a **bold** b\n\n```\nbold\n```\n");
+    }
+
+    fn paste_html(src: &str, at: usize, text: &str, html: &str) -> String {
+        let (mut ed, mut v) = fmt(src);
+        ed.view = ViewMode::Markup;
+        ed.cursor = at;
+        let cmd = EditCmd::PasteHtml {
+            text: text.into(),
+            html: html.into(),
+        };
+        ed.exec(cmd, &mut v);
+        ed.buffer.text().to_string()
+    }
+
+    #[test]
+    fn pasted_html_with_structure_comes_in_as_markdown() {
+        let html = "<h1>Title</h1><p>some <b>bold</b></p>";
+        assert_eq!(
+            paste_html("x\n\n", 3, "Title\nsome bold", html),
+            "x\n\n# Title\n\nsome **bold**"
+        );
+        // in the middle of a line: blank lines keep the blocks apart
+        assert_eq!(
+            paste_html("ab\n", 1, "Title\nsome bold", html),
+            "a\n\n# Title\n\nsome **bold**\n\nb\n"
+        );
+        // one inline piece stays inline
+        assert_eq!(paste_html("ab\n", 1, "bold", "<b>bold</b>"), "a**bold**b\n");
+    }
+
+    #[test]
+    fn pasted_html_without_structure_is_the_plain_text() {
+        let html = r#"<div style="white-space:pre"><span style="color:red">ls *.md</span></div>"#;
+        assert_eq!(paste_html("\n", 0, "ls *.md", html), "ls *.md\n");
+    }
+
+    #[test]
+    fn paste_into_code_and_plain_paste_take_the_text() {
+        let src = "```\n\n```\n";
+        assert_eq!(
+            paste_html(src, 4, "bold", "<b>bold</b>"),
+            "```\nbold\n```\n"
+        );
+
+        let (mut ed, mut v) = fmt("a **b** c\n\n");
+        ed.anchor = Some(4);
+        ed.cursor = 5;
+        ed.exec(EditCmd::Copy, &mut v); // plain "b", Markdown "**b**"
+        ed.view = ViewMode::Markup;
+        ed.anchor = None;
+        ed.cursor = ed.buffer.len();
+        ed.exec(EditCmd::PastePlain("b".into()), &mut v);
+        assert_eq!(ed.buffer.text(), "a **b** c\n\nb");
     }
 
     #[test]

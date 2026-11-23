@@ -228,7 +228,8 @@ impl Recovery {
     }
 
     fn write(&mut self, ed: &Editor) {
-        let (Some(md), Some(meta)) = (self.file(&self.id, "md"), self.file(&self.id, "meta")) else {
+        let (Some(md), Some(meta)) = (self.file(&self.id, "md"), self.file(&self.id, "meta"))
+        else {
             return;
         };
         let meta_text = format!(
@@ -360,7 +361,11 @@ mod tests {
         r.tick(&ed, 31.0);
         assert!(!md.exists());
         drop(r);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "lock file left behind");
+        assert_eq!(
+            fs::read_dir(&dir).unwrap().count(),
+            0,
+            "lock file left behind"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

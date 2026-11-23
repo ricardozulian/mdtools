@@ -102,6 +102,22 @@ text without the Markdown tags:
   paste into a code block always inserts the plain text.
 - Over SSH, mdperfect copies with OSC 52, which carries plain text only.
 
+**Pasting from a web page, Word, Google Docs or mail** brings in Markdown:
+headings, bold, italic, strikethrough, links, images, lists (also Word's),
+task lists, quotes, code blocks and tables. Text that only looks like
+Markdown is escaped (`2 \* 3`). When the copied HTML has no such
+structure (colored code from an editor, a terminal's screen), the plain
+text comes in. A paste into a code block is always plain text.
+
+- **Paste as Plain Text** (Edit menu; `Ctrl+Shift+V` in mdpad) inserts
+  the text exactly as it is.
+- mdperfect reads the HTML on `Ctrl+V` and Edit → Paste. A terminal's own
+  paste carries text only: on Linux and macOS, mdperfect then uses the
+  HTML of the local clipboard when its text is the same. **Windows
+  Terminal** takes `Ctrl+V` for its own paste: use Edit → Paste
+  (`Alt+E`, `P`) to get the Markdown, or remove `Ctrl+V` from the
+  terminal's key bindings.
+
 ## Everything else
 
 - **CommonMark + GFM**: tables, strikethrough, task lists. Headings get

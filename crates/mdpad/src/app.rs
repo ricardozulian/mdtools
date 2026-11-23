@@ -11,12 +11,12 @@ use eframe::egui::{
 use mdcore::editor::{Clip, EditCmd, Editor, Inline, Notice, ViewMode};
 
 use crate::dialogs::{BoxPalette, FindPanel, TableDialog};
-use mdcore::recovery::{Recovery, Snapshot};
 use crate::formatted::FormattedView;
 use crate::markup::MarkupView;
 use crate::page::PageView;
 use crate::theme::{DARK, LIGHT, PadTheme};
 use crate::widget::{self, EditorState};
+use mdcore::recovery::{Recovery, Snapshot};
 
 /// Seconds a status-bar notice stays visible.
 const NOTICE_SECS: f64 = 4.0;
@@ -38,6 +38,7 @@ enum Cmd {
     Copy,
     CopyBlock,
     Paste,
+    PastePlain,
     SelectAll,
     Theme,
     ToggleView,
@@ -61,9 +62,22 @@ enum Cmd {
 /// Keyboard shortcuts. Entries with Shift come first so they win over the
 /// same key without Shift.
 const SHORTCUTS: &[(Modifiers, Key, Cmd)] = &[
-    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S, Cmd::SaveAs),
+    (
+        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+        Key::V,
+        Cmd::PastePlain,
+    ),
+    (
+        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+        Key::S,
+        Cmd::SaveAs,
+    ),
     (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z, Cmd::Redo),
-    (Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::X, Cmd::Inline(Inline::Strike)),
+    (
+        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+        Key::X,
+        Cmd::Inline(Inline::Strike),
+    ),
     (Modifiers::COMMAND, Key::N, Cmd::New),
     (Modifiers::COMMAND, Key::O, Cmd::Open),
     (Modifiers::COMMAND, Key::S, Cmd::Save),
@@ -348,10 +362,17 @@ impl MdPad {
                     self.say("Code block copied");
                 }
             }
-            Cmd::Paste => {
+            Cmd::Paste | Cmd::PastePlain => {
                 let text = self.native_clipboard().and_then(|c| c.get_text().ok());
                 match text {
-                    Some(t) => self.exec(ctx, EditCmd::Paste(t)),
+                    Some(t) if cmd == Cmd::PastePlain => self.exec(ctx, EditCmd::PastePlain(t)),
+                    Some(t) => {
+                        let html = self
+                            .native_clipboard()
+                            .and_then(|c| c.get().html().ok())
+                            .filter(|h| !h.trim().is_empty());
+                        self.exec(ctx, widget::paste_cmd(t, html));
+                    }
                     None => self.say("Clipboard is empty or unavailable"),
                 }
             }
@@ -441,6 +462,7 @@ impl MdPad {
                 self.item(ui, "Copy", Cmd::Copy);
                 self.item(ui, "Copy Code Block", Cmd::CopyBlock);
                 self.item(ui, "Paste", Cmd::Paste);
+                self.item(ui, "Paste as Plain Text", Cmd::PastePlain);
                 ui.separator();
                 self.item(ui, "Select All", Cmd::SelectAll);
                 ui.separator();
@@ -496,10 +518,30 @@ impl MdPad {
                     self.command(&ctx, cmd);
                 }
             };
-            tool(ui, RichText::new("B").strong(), "Bold", Cmd::Inline(Inline::Bold));
-            tool(ui, RichText::new("I").italics(), "Italic", Cmd::Inline(Inline::Italic));
-            tool(ui, RichText::new("S").strikethrough(), "Strikethrough", Cmd::Inline(Inline::Strike));
-            tool(ui, RichText::new("</>").monospace(), "Code", Cmd::Inline(Inline::Code));
+            tool(
+                ui,
+                RichText::new("B").strong(),
+                "Bold",
+                Cmd::Inline(Inline::Bold),
+            );
+            tool(
+                ui,
+                RichText::new("I").italics(),
+                "Italic",
+                Cmd::Inline(Inline::Italic),
+            );
+            tool(
+                ui,
+                RichText::new("S").strikethrough(),
+                "Strikethrough",
+                Cmd::Inline(Inline::Strike),
+            );
+            tool(
+                ui,
+                RichText::new("</>").monospace(),
+                "Code",
+                Cmd::Inline(Inline::Code),
+            );
             ui.separator();
             tool(ui, RichText::new("H1"), "Heading 1", Cmd::Heading(1));
             tool(ui, RichText::new("H2"), "Heading 2", Cmd::Heading(2));
@@ -511,7 +553,12 @@ impl MdPad {
             tool(ui, RichText::new("—"), "Horizontal rule", Cmd::Rule);
             tool(ui, RichText::new("{ }"), "Code block", Cmd::CodeBlock);
             ui.separator();
-            tool(ui, RichText::new("👁"), "Formatted / Markup view (Ctrl+W)", Cmd::ToggleView);
+            tool(
+                ui,
+                RichText::new("👁"),
+                "Formatted / Markup view (Ctrl+W)",
+                Cmd::ToggleView,
+            );
         });
     }
 
@@ -549,7 +596,8 @@ impl MdPad {
                 }
                 ui.label(RichText::new(view).color(self.theme.muted));
                 ui.label(
-                    RichText::new(format!("Ln {}, Col {}", li + 1, col + 1)).color(self.theme.muted),
+                    RichText::new(format!("Ln {}, Col {}", li + 1, col + 1))
+                        .color(self.theme.muted),
                 );
             });
         });
@@ -620,7 +668,11 @@ impl MdPad {
                 snap.age()
             ));
             if let Some(p) = &snap.path {
-                ui.label(RichText::new(p.display().to_string()).small().color(self.theme.muted));
+                ui.label(
+                    RichText::new(p.display().to_string())
+                        .small()
+                        .color(self.theme.muted),
+                );
             }
             if total > 1 {
                 ui.label(RichText::new(format!("1 of {total}")).small());
@@ -698,7 +750,9 @@ impl eframe::App for MdPad {
         }
 
         // files dropped on the window
-        if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
+        if let Some(path) =
+            ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()))
+        {
             self.guard(Pending::Open(Some(path)));
         }
 
@@ -778,7 +832,11 @@ impl eframe::App for MdPad {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("theme", self.theme.name.to_string());
         storage.set_string("font_size", self.font_size.to_string());
-        let recent: Vec<String> = self.recent.iter().map(|p| p.display().to_string()).collect();
+        let recent: Vec<String> = self
+            .recent
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
         storage.set_string("recent", recent.join("\n"));
     }
 }

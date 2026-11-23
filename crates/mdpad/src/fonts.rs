@@ -42,7 +42,10 @@ const FACES: Faces = Faces {
     regular: &[("/System/Library/Fonts/Supplemental/Arial.ttf", 0)],
     bold: &[("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0)],
     italic: &[("/System/Library/Fonts/Supplemental/Arial Italic.ttf", 0)],
-    bold_italic: &[("/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf", 0)],
+    bold_italic: &[(
+        "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+        0,
+    )],
     mono: &[("/System/Library/Fonts/Menlo.ttc", 0)],
     mono_bold: &[],
     symbols: &[("/System/Library/Fonts/Apple Symbols.ttf", 0)],
@@ -65,24 +68,42 @@ const FACES: Faces = Faces {
     italic: &[
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf", 0),
         ("/usr/share/fonts/TTF/DejaVuSans-Oblique.ttf", 0),
-        ("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Oblique.ttf", 0),
+        (
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Oblique.ttf",
+            0,
+        ),
         ("/usr/share/fonts/truetype/noto/NotoSans-Italic.ttf", 0),
     ],
     bold_italic: &[
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf", 0),
+        (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
+            0,
+        ),
         ("/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf", 0),
-        ("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-BoldOblique.ttf", 0),
+        (
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-BoldOblique.ttf",
+            0,
+        ),
         ("/usr/share/fonts/truetype/noto/NotoSans-BoldItalic.ttf", 0),
     ],
     mono: &[
         ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
         ("/usr/share/fonts/TTF/DejaVuSansMono.ttf", 0),
-        ("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf", 0),
+        (
+            "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+            0,
+        ),
     ],
     mono_bold: &[
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 0),
+        (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+            0,
+        ),
         ("/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf", 0),
-        ("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono-Bold.ttf", 0),
+        (
+            "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono-Bold.ttf",
+            0,
+        ),
     ],
     symbols: &[],
 };

@@ -290,9 +290,8 @@ impl FormattedView {
             BlockKind::Paragraph | BlockKind::Heading(_) => {
                 let runs = runs::flow_runs(src, &block.spans, base);
                 let kind = block.kind.clone();
-                let (galley, pruns) = self.lay_runs(&runs, base, avail, |r| {
-                    self.format(&kind, r.flags, r.kind)
-                });
+                let (galley, pruns) =
+                    self.lay_runs(&runs, base, avail, |r| self.format(&kind, r.flags, r.kind));
                 g.height = galley.size().y;
                 g.parts.push(Part {
                     origin: vec2(indent, 0.0),
@@ -322,7 +321,9 @@ impl FormattedView {
                 g.lines
                     .push(([pos2(indent, y), pos2(indent + avail, y)], self.theme.rule));
             }
-            BlockKind::Table { head, rows, .. } => self.build_table(src, block, head, rows, indent, &mut g),
+            BlockKind::Table { head, rows, .. } => {
+                self.build_table(src, block, head, rows, indent, &mut g)
+            }
         }
         // one visual row per galley row (tables set their own)
         if !matches!(block.kind, BlockKind::Table { .. }) {
@@ -357,7 +358,10 @@ impl FormattedView {
                         self.theme.marker,
                     )
                 });
-                let pos = vec2(gutter_right - galley.size().x, (row_h - galley.size().y) / 2.0);
+                let pos = vec2(
+                    gutter_right - galley.size().x,
+                    (row_h - galley.size().y) / 2.0,
+                );
                 g.marker = Some((galley, pos));
             }
         }
@@ -446,7 +450,8 @@ impl FormattedView {
         // grid
         let c = self.theme.rule;
         let mut yy = 0.0;
-        g.lines.push(([pos2(indent, 0.0), pos2(indent + total_w, 0.0)], c));
+        g.lines
+            .push(([pos2(indent, 0.0), pos2(indent + total_w, 0.0)], c));
         for h in &row_h {
             yy += h;
             g.lines
@@ -572,7 +577,9 @@ impl FormattedView {
     fn candidates(&self, off: usize) -> impl Iterator<Item = usize> + '_ {
         let i = self.blocks().partition_point(|b| b.range.start <= off);
         let lo = i.saturating_sub(2);
-        (lo..i).rev().filter(move |&bi| self.blocks()[bi].range.end >= off)
+        (lo..i)
+            .rev()
+            .filter(move |&bi| self.blocks()[bi].range.end >= off)
     }
 
     /// Exact Linear position of `off`, if the caret can sit there.
@@ -641,7 +648,12 @@ impl FormattedView {
         for bi in (0..self.blocks().len()).rev() {
             let g = self.geom(buffer, bi);
             for (pi, p) in g.parts.iter().enumerate().rev() {
-                if let Some(r) = p.runs.iter().rev().find(|r| matches!(r.map, Map::Linear(_))) {
+                if let Some(r) = p
+                    .runs
+                    .iter()
+                    .rev()
+                    .find(|r| matches!(r.map, Map::Linear(_)))
+                {
                     return Spot {
                         block: bi,
                         part: pi,
@@ -804,9 +816,11 @@ impl FormattedView {
                 }
                 let x0 = placed.pos.x + placed.row.x_offset((a - row_start).into());
                 let x1 = placed.pos.x
-                    + placed
-                        .row
-                        .x_offset((b - row_start).min(placed.row.char_count_excluding_newline().0).into());
+                    + placed.row.x_offset(
+                        (b - row_start)
+                            .min(placed.row.char_count_excluding_newline().0)
+                            .into(),
+                    );
                 let rr = placed.rect();
                 rects.push(Rect::from_min_max(
                     pos2(x0, rr.min.y),
@@ -844,7 +858,11 @@ impl PageView for FormattedView {
         {
             self.version = buffer.version();
             self.blocks_ref.set(&doc.blocks);
-            let keys: Vec<u64> = sp.new.clone().map(|i| self.key(src, &self.blocks()[i])).collect();
+            let keys: Vec<u64> = sp
+                .new
+                .clone()
+                .map(|i| self.key(src, &self.blocks()[i]))
+                .collect();
             let heights: Vec<f32> = sp
                 .new
                 .clone()
@@ -933,7 +951,10 @@ impl PageView for FormattedView {
             );
         }
         for (seg, c) in &g.lines {
-            painter.line_segment([o + seg[0].to_vec2(), o + seg[1].to_vec2()], Stroke::new(1.0, *c));
+            painter.line_segment(
+                [o + seg[0].to_vec2(), o + seg[1].to_vec2()],
+                Stroke::new(1.0, *c),
+            );
         }
         if let Some((galley, pos)) = &g.marker {
             painter.galley(o + *pos, Arc::clone(galley), t.marker);
@@ -1059,10 +1080,7 @@ impl Geometry for FormattedView {
             return None; // start of a visual row
         }
         let base = self.blocks()[s.block].range.start;
-        let r = p
-            .runs
-            .iter()
-            .find(|r| r.cstart < s.c && s.c <= r.cend())?;
+        let r = p.runs.iter().find(|r| r.cstart < s.c && s.c <= r.cend())?;
         let Map::Linear(x) = &r.map else {
             return None;
         };
@@ -1078,15 +1096,13 @@ impl Geometry for FormattedView {
         let p = g.parts.get(s.part)?;
         let lc = p.galley.layout_from_cursor(ccursor(s.c));
         let row = &p.galley.rows[lc.row];
-        if lc.column.0 >= row.row.char_count_excluding_newline().0 && lc.row + 1 < p.galley.rows.len()
+        if lc.column.0 >= row.row.char_count_excluding_newline().0
+            && lc.row + 1 < p.galley.rows.len()
         {
             return None; // end of a soft-wrapped visual row
         }
         let base = self.blocks()[s.block].range.start;
-        let r = p
-            .runs
-            .iter()
-            .find(|r| r.cstart <= s.c && s.c < r.cend())?;
+        let r = p.runs.iter().find(|r| r.cstart <= s.c && s.c < r.cend())?;
         let Map::Linear(x) = &r.map else {
             return None;
         };
@@ -1257,11 +1273,18 @@ pub(crate) mod tests {
                     assert!(canon >= prev_canon, "order broke at {off} (w {width})");
                     prev_canon = canon;
                     let r = v.caret_rect(buf, canon);
-                    assert!(r.min.y >= prev_y - 0.5, "caret went up at {off} (w {width})");
+                    assert!(
+                        r.min.y >= prev_y - 0.5,
+                        "caret went up at {off} (w {width})"
+                    );
                     prev_y = r.min.y;
                     // clicking the caret position finds the same offset
                     let back = v.offset_at_point(buf, r.center().to_vec2());
-                    assert_eq!(v.snap(buf, back), canon, "click mismatch at {off} (w {width})");
+                    assert_eq!(
+                        v.snap(buf, back),
+                        canon,
+                        "click mismatch at {off} (w {width})"
+                    );
                 }
                 if off >= buf.len() {
                     break;
@@ -1297,7 +1320,10 @@ pub(crate) mod tests {
         let mut times = Vec::new();
         for i in 0..40 {
             let t = Instant::now();
-            ed.exec(EditCmd::Insert(if i % 5 == 4 { " " } else { "x" }.into()), &mut v);
+            ed.exec(
+                EditCmd::Insert(if i % 5 == 4 { " " } else { "x" }.into()),
+                &mut v,
+            );
             let blocks = ed.doc();
             v.refresh(&ed.buffer, &blocks);
             let r = v.caret_rect(&ed.buffer, ed.cursor);

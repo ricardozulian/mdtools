@@ -107,7 +107,10 @@ impl Editor {
             None => geo.snap(&self.buffer, self.cursor),
         };
         let block = self.block_containing(at).cloned();
-        let insertion = match block.as_ref().map(|b| (&b.kind, b.quote_depth, b.list.clone())) {
+        let insertion = match block
+            .as_ref()
+            .map(|b| (&b.kind, b.quote_depth, b.list.clone()))
+        {
             Some((BlockKind::Table { .. } | BlockKind::Html, ..)) => {
                 self.notice = Some(Notice::ReadOnlyHere);
                 return;

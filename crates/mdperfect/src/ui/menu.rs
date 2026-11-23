@@ -28,6 +28,8 @@ pub enum Command {
     CopyBlock,
     /// Paste clipboard text.
     Paste,
+    /// Paste the clipboard text exactly (no Markdown from HTML).
+    PastePlain,
     /// Select the entire source document.
     SelectAll,
     /// Open Find.
@@ -185,6 +187,12 @@ pub const MENUS: &[MenuDef] = &[
                 hotkey: 'p',
                 shortcut: "Ctrl+V",
                 cmd: Command::Paste,
+            },
+            MenuItem::Item {
+                label: "Paste as Plain Text",
+                hotkey: 'a',
+                shortcut: "",
+                cmd: Command::PastePlain,
             },
             MenuItem::Sep,
             MenuItem::Item {
