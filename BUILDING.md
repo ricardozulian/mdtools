@@ -1,4 +1,4 @@
-# Building and installing mdperfect and mdpad from scratch
+# Building and installing mdtools (mdperfect and mdpad) from scratch
 
 This repository is a Cargo workspace with three crates:
 

@@ -1,14 +1,26 @@
-# mdperfect
+# mdtools
 
-A Markdown editor for the terminal that works like the editors you miss:
-MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
-(~1 MB) for Windows, macOS and Linux.
+Two Markdown editors with one editing core. Both have the same two
+editable views of a document — the Markdown source and a formatted
+(WYSIWYG) view, switched with `Ctrl+W` — and the same editing rules,
+crash recovery, and copy and paste.
+
+| Tool | Runs in | Binary |
+|---|---|---|
+| [**mdperfect**](#mdperfect) | A terminal: Windows, macOS, Linux, over SSH, in tmux. MS-DOS Edit's interface. | ~1 MB |
+| [**mdpad**](#mdpad) | A desktop window: a clean page with real fonts. | ~6 MB |
+
+```
+crates/mdcore     the shared editing core (parser, editing rules, clipboard, recovery)
+crates/mdperfect  the terminal editor
+crates/mdpad      the graphical editor
+```
 
 > [!WARNING]
 > **Version 0.1.0 is early software. Use it on copies of important files.**
-> mdperfect keeps a crash-recovery snapshot of unsaved work (every 30
-> seconds, and at once when the terminal closes or the program fails) and
-> offers it back at the next start. It has no autosave and no backup-file
+> Both editors keep a crash-recovery snapshot of unsaved work (every 30
+> seconds; mdperfect also at once when the terminal closes or the program
+> fails) and offer it back at the next start. They have no autosave and no backup-file
 > rotation. Saving writes directly to the selected path; a process crash,
 > power loss, full disk, storage error, or operating-system failure during a
 > save can leave that file incomplete or empty. Keep important documents in
@@ -20,6 +32,12 @@ MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
 > may not map exactly as expected. Files must be valid UTF-8 text. Version
 > 0.1.0 should be considered suitable for evaluation and backed-up work, not
 > as the only copy of irreplaceable data.
+
+## mdperfect
+
+A Markdown editor for the terminal that works like the editors you miss:
+MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
+(~1 MB) for Windows, macOS and Linux.
 
 <p align="center">
   <img src="assets/mdperfect.png"
@@ -39,10 +57,10 @@ MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
  F10=Menu │ Ctrl+W=View │ ... │ MARKUP │ Ln 1, Col 1
 ```
 
-## mdpad, the graphical sibling
+## mdpad
 
-This repository also holds **mdpad**, a windowed editor with the same two
-views and the same editing rules (both apps share the `mdcore` crate):
+**mdpad** is the windowed editor, with the same two views and the same
+editing rules as mdperfect:
 
 - A clean page with real heading sizes, bold and italic faces, lists with
   bullets and check boxes, quote bars, code boxes and table grids.
@@ -56,8 +74,8 @@ views and the same editing rules (both apps share the `mdcore` crate):
   mail, and keeps the Markdown inside mdpad. Code blocks have a **Copy**
   button (see [Copy and paste](#copy-and-paste)).
 - Built for large files: only the visible text is laid out, and edits
-  re-parse only the blocks around them (about 8 ms per keystroke on a
-  1 MB document).
+  re-parse only the blocks around them (about 1 ms per keystroke on a
+  1 MB document; mdperfect about 3 ms with its redraw).
 
 ```sh
 cargo run --profile release-gui -p mdpad -- notes.md
