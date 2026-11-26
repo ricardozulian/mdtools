@@ -12,6 +12,7 @@ use mdcore::md::parse::BlockKind;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::page::PageView;
+use crate::sysclip;
 use crate::theme::PadTheme;
 
 /// Page geometry in points.
@@ -102,23 +103,6 @@ fn is_paste_key(key: Key, m: Modifiers) -> bool {
     key == Key::Insert && m.shift && !m.ctrl
 }
 
-/// The text on the system clipboard, with Windows line ends made `\n`.
-fn clipboard_text() -> Option<String> {
-    arboard::Clipboard::new()
-        .ok()
-        .and_then(|mut c| c.get_text().ok())
-        .map(|t| t.replace("\r\n", "\n"))
-        .filter(|t| !t.is_empty())
-}
-
-/// The HTML on the system clipboard (a copy from a browser, Word, mail).
-pub fn clipboard_html() -> Option<String> {
-    arboard::Clipboard::new()
-        .ok()
-        .and_then(|mut c| c.get().html().ok())
-        .filter(|h| !h.trim().is_empty())
-}
-
 /// The paste command for clipboard text and, when present, its HTML (it
 /// comes in as Markdown when it has structure).
 pub fn paste_cmd(text: String, html: Option<String>) -> EditCmd {
@@ -193,7 +177,7 @@ pub fn show(
                     modifiers,
                     ..
                 } if is_paste_key(key, modifiers) => {
-                    clipboard_text().map(|t| paste_cmd(t, clipboard_html()))
+                    sysclip::text().map(|t| paste_cmd(t, sysclip::html()))
                 }
                 Event::Key {
                     key,
@@ -202,7 +186,7 @@ pub fn show(
                     ..
                 } => key_cmd(key, modifiers),
                 Event::Text(t) if !t.chars().any(char::is_control) => Some(EditCmd::Insert(t)),
-                Event::Paste(t) => Some(paste_cmd(t, clipboard_html())),
+                Event::Paste(t) => Some(paste_cmd(t, sysclip::html())),
                 Event::Copy => Some(EditCmd::Copy),
                 Event::Cut => Some(EditCmd::Cut),
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {

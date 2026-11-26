@@ -257,6 +257,6 @@ want a clean slate:
 ## Verifying a build
 
 ```sh
-cargo test --workspace                                   # all crates
+cargo test --workspace                                   # all crates, with mdpad's UI tests
 cargo clippy --workspace --all-targets -- -D warnings    # lint gate used by CI
 ```

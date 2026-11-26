@@ -14,6 +14,7 @@ use crate::dialogs::{BoxPalette, FindPanel, TableDialog};
 use crate::formatted::FormattedView;
 use crate::markup::MarkupView;
 use crate::page::PageView;
+use crate::sysclip;
 use crate::theme::{DARK, LIGHT, PadTheme};
 use crate::widget::{self, EditorState};
 use mdcore::recovery::{Recovery, Snapshot};
@@ -104,11 +105,30 @@ const SHORTCUTS: &[(Modifiers, Key, Cmd)] = &[
 ];
 
 fn shortcut_text(ctx: &egui::Context, cmd: Cmd) -> String {
+    // egui itself turns these keys into clipboard events
+    let clipboard = match cmd {
+        Cmd::Cut => Some(Key::X),
+        Cmd::Copy => Some(Key::C),
+        Cmd::Paste => Some(Key::V),
+        _ => None,
+    };
     SHORTCUTS
         .iter()
         .find(|(_, _, c)| *c == cmd)
-        .map(|(m, k, _)| ctx.format_shortcut(&KeyboardShortcut::new(*m, *k)))
+        .map(|(m, k, _)| (*m, *k))
+        .or(clipboard.map(|k| (Modifiers::COMMAND, k)))
+        .map(|(m, k)| ctx.format_shortcut(&KeyboardShortcut::new(m, k)))
         .unwrap_or_default()
+}
+
+/// The crash-recovery folder. Test builds have none, so they never offer
+/// or write the user's snapshots.
+fn recovery_dir() -> Option<PathBuf> {
+    if cfg!(test) {
+        None
+    } else {
+        eframe::storage_dir("mdpad").map(|d| d.join("recovery"))
+    }
 }
 
 /// What to do once unsaved changes are resolved.
@@ -140,9 +160,8 @@ pub struct MdPad {
     recovery: Recovery,
     /// Unsaved work from crashed sessions, offered one at a time.
     orphans: Vec<Snapshot>,
-    /// The native clipboard, for copies with HTML. Kept open: on X11 the
-    /// copied data goes away with the last clipboard object.
-    clipboard: Option<arboard::Clipboard>,
+    /// The system clipboard, for copies with HTML.
+    clipboard: sysclip::Writer,
 }
 
 impl MdPad {
@@ -174,9 +193,9 @@ impl MdPad {
             find: FindPanel::default(),
             table: TableDialog::default(),
             boxes: BoxPalette::default(),
-            recovery: Recovery::new(eframe::storage_dir("mdpad").map(|d| d.join("recovery"))),
+            recovery: Recovery::new(recovery_dir()),
             orphans: Vec::new(),
-            clipboard: None,
+            clipboard: sysclip::Writer::default(),
         };
         app.orphans = app.recovery.find_orphans();
         if let Ok(size) = get("font_size").parse::<f32>() {
@@ -218,22 +237,10 @@ impl MdPad {
         self.run(ctx, cmd, true);
     }
 
-    fn native_clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
-        if self.clipboard.is_none() {
-            self.clipboard = arboard::Clipboard::new().ok();
-        }
-        self.clipboard.as_mut()
-    }
-
     /// Puts a copy on the system clipboard: plain text for terminals and
     /// plain editors, plus HTML for rich-text apps.
     fn put_clip(&mut self, ctx: &egui::Context, clip: &Clip) {
-        let done = match (self.native_clipboard(), &clip.html) {
-            (Some(c), Some(html)) => c.set_html(html.as_str(), Some(clip.plain.as_str())).is_ok(),
-            (Some(c), None) => c.set_text(clip.plain.as_str()).is_ok(),
-            (None, _) => false,
-        };
-        if !done {
+        if !self.clipboard.put(clip) {
             ctx.copy_text(clip.plain.clone());
         }
     }
@@ -362,20 +369,11 @@ impl MdPad {
                     self.say("Code block copied");
                 }
             }
-            Cmd::Paste | Cmd::PastePlain => {
-                let text = self.native_clipboard().and_then(|c| c.get_text().ok());
-                match text {
-                    Some(t) if cmd == Cmd::PastePlain => self.exec(ctx, EditCmd::PastePlain(t)),
-                    Some(t) => {
-                        let html = self
-                            .native_clipboard()
-                            .and_then(|c| c.get().html().ok())
-                            .filter(|h| !h.trim().is_empty());
-                        self.exec(ctx, widget::paste_cmd(t, html));
-                    }
-                    None => self.say("Clipboard is empty or unavailable"),
-                }
-            }
+            Cmd::Paste | Cmd::PastePlain => match sysclip::text() {
+                Some(t) if cmd == Cmd::PastePlain => self.exec(ctx, EditCmd::PastePlain(t)),
+                Some(t) => self.exec(ctx, widget::paste_cmd(t, sysclip::html())),
+                None => self.say("Clipboard is empty or unavailable"),
+            },
             Cmd::SelectAll => self.exec(ctx, EditCmd::SelectAll),
             Cmd::Theme => {
                 self.theme = if self.theme.dark { &LIGHT } else { &DARK };
@@ -840,3 +838,7 @@ impl eframe::App for MdPad {
         storage.set_string("recent", recent.join("\n"));
     }
 }
+
+#[cfg(test)]
+#[path = "ui_tests.rs"]
+mod ui_tests;
