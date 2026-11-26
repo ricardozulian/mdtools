@@ -58,12 +58,16 @@ const FACES: Faces = Faces {
         ("/usr/share/fonts/TTF/DejaVuSans.ttf", 0),
         ("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", 0),
         ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", 0),
+        // Arch (Omarchy)
+        ("/usr/share/fonts/noto/NotoSans-Regular.ttf", 0),
     ],
     bold: &[
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
         ("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", 0),
         ("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf", 0),
         ("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 0),
+        // Arch (Omarchy)
+        ("/usr/share/fonts/noto/NotoSans-Bold.ttf", 0),
     ],
     italic: &[
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf", 0),
@@ -73,6 +77,8 @@ const FACES: Faces = Faces {
             0,
         ),
         ("/usr/share/fonts/truetype/noto/NotoSans-Italic.ttf", 0),
+        // Arch (Omarchy)
+        ("/usr/share/fonts/noto/NotoSans-Italic.ttf", 0),
     ],
     bold_italic: &[
         (
@@ -85,6 +91,8 @@ const FACES: Faces = Faces {
             0,
         ),
         ("/usr/share/fonts/truetype/noto/NotoSans-BoldItalic.ttf", 0),
+        // Arch (Omarchy)
+        ("/usr/share/fonts/noto/NotoSans-BoldItalic.ttf", 0),
     ],
     mono: &[
         ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
@@ -93,6 +101,8 @@ const FACES: Faces = Faces {
             "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
             0,
         ),
+        ("/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf", 0),
+        ("/usr/share/fonts/noto/NotoSansMono-Regular.ttf", 0),
     ],
     mono_bold: &[
         (
@@ -104,8 +114,18 @@ const FACES: Faces = Faces {
             "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono-Bold.ttf",
             0,
         ),
+        ("/usr/share/fonts/truetype/noto/NotoSansMono-Bold.ttf", 0),
+        ("/usr/share/fonts/noto/NotoSansMono-Bold.ttf", 0),
     ],
-    symbols: &[],
+    // emoji (the toolbar's 🔗 and 👁) come from egui's bundled emoji font,
+    // which Cargo.toml turns on for Linux only
+    symbols: &[
+        (
+            "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+            0,
+        ),
+        ("/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf", 0),
+    ],
 };
 
 /// The first candidate font file that opens. The file is memory-mapped, not

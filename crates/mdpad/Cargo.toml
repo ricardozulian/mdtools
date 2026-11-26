@@ -26,6 +26,9 @@ memmap2 = "0.9.12"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }
+# egui's emoji fonts (about 0.7 MB): Linux has no common system font with
+# the toolbar icons; Windows and macOS take them from a system font
+egui = { version = "=0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
 
 [build-dependencies]
 winresource = "0.1.34"
