@@ -86,10 +86,29 @@ fn key_cmd(key: Key, m: Modifiers) -> Option<EditCmd> {
         Key::Enter if !m.command && !m.alt => Some(EditCmd::Enter),
         Key::Tab if !m.command && !m.alt && !m.shift => Some(EditCmd::Tab),
         Key::Backspace => Some(EditCmd::Backspace),
+        // classic clipboard keys (egui maps them on Windows only); Omarchy
+        // sends Super+C as Ctrl+Insert. Shift+Insert is in `clipboard_key`.
+        Key::Insert if m.ctrl && !m.shift => Some(EditCmd::Copy),
+        Key::Delete if m.shift && !m.ctrl => Some(EditCmd::Cut),
         Key::Delete => Some(EditCmd::Delete),
         Key::Escape => Some(EditCmd::ClearSelection),
         _ => None,
     }
+}
+
+/// True for Shift+Insert, the classic paste key (Omarchy sends Super+V as
+/// Shift+Insert; egui turns it into a paste on Windows only).
+fn is_paste_key(key: Key, m: Modifiers) -> bool {
+    key == Key::Insert && m.shift && !m.ctrl
+}
+
+/// The text on the system clipboard, with Windows line ends made `\n`.
+fn clipboard_text() -> Option<String> {
+    arboard::Clipboard::new()
+        .ok()
+        .and_then(|mut c| c.get_text().ok())
+        .map(|t| t.replace("\r\n", "\n"))
+        .filter(|t| !t.is_empty())
 }
 
 /// The HTML on the system clipboard (a copy from a browser, Word, mail).
@@ -168,6 +187,14 @@ pub fn show(
         let events = ctx.input(|i| i.events.clone());
         for ev in events {
             let cmd = match ev {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if is_paste_key(key, modifiers) => {
+                    clipboard_text().map(|t| paste_cmd(t, clipboard_html()))
+                }
                 Event::Key {
                     key,
                     pressed: true,
@@ -356,4 +383,29 @@ pub fn show(
             }
         });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CTRL: Modifiers = Modifiers::CTRL;
+    const SHIFT: Modifiers = Modifiers::SHIFT;
+
+    #[test]
+    fn classic_clipboard_keys() {
+        assert_eq!(key_cmd(Key::Insert, CTRL), Some(EditCmd::Copy));
+        assert_eq!(key_cmd(Key::Delete, SHIFT), Some(EditCmd::Cut));
+        assert!(is_paste_key(Key::Insert, SHIFT));
+    }
+
+    #[test]
+    fn other_insert_and_delete_keys_keep_their_meaning() {
+        assert_eq!(key_cmd(Key::Delete, Modifiers::NONE), Some(EditCmd::Delete));
+        assert_eq!(key_cmd(Key::Delete, CTRL), Some(EditCmd::Delete));
+        assert_eq!(key_cmd(Key::Insert, Modifiers::NONE), None);
+        assert_eq!(key_cmd(Key::Insert, CTRL.plus(SHIFT)), None);
+        assert!(!is_paste_key(Key::Insert, CTRL.plus(SHIFT)));
+        assert!(!is_paste_key(Key::Delete, SHIFT));
+    }
 }

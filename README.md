@@ -129,6 +129,9 @@ text comes in. A paste into a code block is always plain text.
 
 - **Paste as Plain Text** (Edit menu; `Ctrl+Shift+V` in mdpad) inserts
   the text exactly as it is.
+- Both editors also take the classic keys `Ctrl+Ins`, `Shift+Ins` and
+  `Shift+Del`. On Linux with Omarchy, `Super+C/V/X` therefore work in mdpad:
+  Omarchy sends them as `Ctrl+Ins`, `Shift+Ins` and `Ctrl+X`.
 - mdperfect reads the HTML on `Ctrl+V` and Edit → Paste. A terminal's own
   paste carries text only: on Linux and macOS, mdperfect then uses the
   HTML of the local clipboard when its text is the same. **Windows
