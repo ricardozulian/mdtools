@@ -260,7 +260,7 @@ impl<'a> Builder<'a> {
                     }
                 }
                 SpanText::Synthetic(text) => toks.push(Tok::SynthWord {
-                    text: text.clone(),
+                    text: text.to_string(),
                     anchor: span.range.start,
                     flags: span.flags,
                 }),

@@ -2,6 +2,7 @@
 //! a flat block model where every piece of display text knows its source
 //! byte range. This mapping is what makes the formatted view editable.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
@@ -28,7 +29,7 @@ pub enum SpanText {
     Verbatim,
     /// Generated text (checkbox glyphs, image placeholders, soft-break
     /// spaces); `range` is only an anchor into the source.
-    Synthetic(String),
+    Synthetic(Cow<'static, str>),
     /// A hard line break inside a block.
     LineBreak,
 }
@@ -283,6 +284,8 @@ impl<'a> Builder<'a> {
 
     fn finish(&mut self, end: usize) {
         if let Some(mut b) = self.cur.take() {
+            // the list lives as long as the document: no spare capacity
+            b.spans.shrink_to_fit();
             b.range.end = b.range.end.max(end.min(self.src.len()));
             self.blocks.push(b);
         }
@@ -346,7 +349,7 @@ impl<'a> Builder<'a> {
                         range: r,
                     },
                     None => Span {
-                        text: SpanText::Synthetic(s.to_string()),
+                        text: SpanText::Synthetic(s.to_string().into()),
                         flags: self.flags() | flags::CODE,
                         range,
                     },
@@ -500,7 +503,8 @@ impl<'a> Builder<'a> {
                 self.items.pop();
             }
             TagEnd::Table => {
-                if let Some(t) = self.table.take() {
+                if let Some(mut t) = self.table.take() {
+                    t.rows.shrink_to_fit();
                     let list = self.list_ctx();
                     self.blocks.push(Block {
                         kind: BlockKind::Table {
@@ -518,18 +522,21 @@ impl<'a> Builder<'a> {
             TagEnd::TableHead => {
                 if let Some(t) = &mut self.table {
                     t.head = std::mem::take(&mut t.cur_row);
+                    t.head.shrink_to_fit();
                 }
             }
             TagEnd::TableRow => {
                 if let Some(t) = &mut self.table {
-                    let row = std::mem::take(&mut t.cur_row);
+                    let mut row = std::mem::take(&mut t.cur_row);
+                    row.shrink_to_fit();
                     t.rows.push(row);
                 }
             }
             TagEnd::TableCell => {
                 if let Some(t) = &mut self.table
-                    && let Some(cell) = t.cur_cell.take()
+                    && let Some(mut cell) = t.cur_cell.take()
                 {
+                    cell.shrink_to_fit();
                     t.cur_row.push(cell);
                 }
             }
@@ -543,7 +550,7 @@ impl<'a> Builder<'a> {
                     let alt = std::mem::take(&mut self.image_alt);
                     let start = self.image_start;
                     self.sink(Span {
-                        text: SpanText::Synthetic(format!("[image: {alt}]")),
+                        text: SpanText::Synthetic(format!("[image: {alt}]").into()),
                         flags: flags::LINK,
                         range: start..range.end,
                     });
@@ -570,9 +577,14 @@ pub fn parse(src: &str) -> Vec<Block> {
                 }],
             }];
             blocks.extend(parse_region(src, block.end..src.len()));
+            blocks.shrink_to_fit();
             blocks
         }
-        None => Builder::new(src).build(),
+        None => {
+            let mut blocks = Builder::new(src).build();
+            blocks.shrink_to_fit();
+            blocks
+        }
     }
 }
 

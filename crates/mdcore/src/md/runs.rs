@@ -127,7 +127,7 @@ pub fn flow_runs(src: &str, spans: &[Span], empty_at: usize) -> Vec<Run> {
             SpanText::Synthetic(text) => {
                 flush_space(&mut runs, &mut pending);
                 runs.push(Run {
-                    text: text.clone(),
+                    text: text.to_string(),
                     flags: span.flags,
                     map: SourceMap::Anchor(span.range.start),
                     kind: RunKind::Synthetic,

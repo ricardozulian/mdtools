@@ -108,12 +108,19 @@ const FACES: Faces = Faces {
     symbols: &[],
 };
 
+/// The first candidate font file that opens. The file is memory-mapped, not
+/// read: only the pages egui touches (the glyphs in use) take RAM, and
+/// they are shared file pages, not private memory (about 6 MB less).
 fn load(candidates: &[(&str, u32)]) -> Option<FontData> {
     candidates.iter().find_map(|(path, index)| {
-        let bytes = std::fs::read(path).ok()?;
-        let mut data = FontData::from_owned(bytes);
-        data.index = *index;
-        Some(data)
+        let file = std::fs::File::open(path).ok()?;
+        // SAFETY: a system font file, which nothing changes while mdpad
+        // runs (Windows refuses writes to a mapped file).
+        let blob: Arc<dyn AsRef<[u8]> + Send + Sync> = match unsafe { memmap2::Mmap::map(&file) } {
+            Ok(map) => Arc::new(map),
+            Err(_) => Arc::new(std::fs::read(path).ok()?),
+        };
+        Some(FontData::from_blob(blob, *index))
     })
 }
 

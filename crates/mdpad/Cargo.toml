@@ -21,6 +21,8 @@ eframe = { version = "=0.37.0", default-features = false, features = ["x11", "wa
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 arboard = { workspace = true, features = ["windows-sys", "core-graphics"] }
 unicode-segmentation.workspace = true
+# system fonts are memory-mapped instead of copied to the heap
+memmap2 = "0.9.12"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }

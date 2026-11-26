@@ -39,3 +39,38 @@ fn main() -> eframe::Result {
         Box::new(move |cc| Ok(Box::new(app::MdPad::new(cc, path)))),
     )
 }
+
+/// Test builds count live heap bytes, for the memory breakdown test
+/// (`formatted::tests::mem_breakdown`).
+#[cfg(test)]
+pub(crate) mod heap {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicIsize, Ordering};
+
+    static LIVE: AtomicIsize = AtomicIsize::new(0);
+
+    struct Counting;
+
+    // SAFETY: every call goes to the system allocator unchanged.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            let p = unsafe { System.alloc(l) };
+            if !p.is_null() {
+                LIVE.fetch_add(l.size() as isize, Ordering::Relaxed);
+            }
+            p
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe { System.dealloc(p, l) };
+            LIVE.fetch_sub(l.size() as isize, Ordering::Relaxed);
+        }
+    }
+
+    #[global_allocator]
+    static A: Counting = Counting;
+
+    /// Live heap bytes of the whole test process.
+    pub fn live() -> isize {
+        LIVE.load(Ordering::Relaxed)
+    }
+}

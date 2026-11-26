@@ -1241,6 +1241,57 @@ pub(crate) mod tests {
         v
     }
 
+    /// Heap bytes per structure for a 1 MB document. Run alone:
+    /// `cargo test -p mdpad --release mem_breakdown -- --ignored --nocapture --test-threads=1`
+    #[test]
+    #[ignore]
+    fn mem_breakdown() {
+        use crate::heap::live;
+        let mb = |b: isize| b as f64 / 1_048_576.0;
+        let t0 = live();
+        let ctx = ctx();
+        let t1 = live();
+        let doc_text = big_doc();
+        let mut ed = Editor::from_text(&doc_text);
+        drop(doc_text);
+        let t2 = live();
+        let doc = ed.doc();
+        let t3 = live();
+        let mut v = view(&ctx, 760.0);
+        v.refresh(&ed.buffer, &doc);
+        let r = v.caret_rect(&ed.buffer, ed.buffer.len() / 2);
+        let (a, b) = (v.item_at_y(r.min.y - 600.0), v.item_at_y(r.max.y + 600.0));
+        for bi in a..=b {
+            v.geom(&ed.buffer, bi);
+        }
+        let t4 = live();
+        let mut m = crate::markup::MarkupView::new(&ctx);
+        m.configure(760.0, &crate::theme::LIGHT, false, 15.0);
+        m.refresh_doc(&ed.buffer, &doc);
+        let li = ed.buffer.line_count() / 2;
+        for l in li..li + 60 {
+            m.galley(&ed.buffer, l);
+        }
+        let t5 = live();
+        eprintln!("egui context + fonts      {:7.2} MB", mb(t1 - t0));
+        eprintln!("text buffer (1 MB)        {:7.2} MB", mb(t2 - t1));
+        eprintln!(
+            "parsed blocks ({} blocks) {:7.2} MB",
+            doc.blocks.len(),
+            mb(t3 - t2)
+        );
+        eprintln!("formatted view            {:7.2} MB", mb(t4 - t3));
+        eprintln!("markup view               {:7.2} MB", mb(t5 - t4));
+        eprintln!("total                     {:7.2} MB", mb(t5 - t0));
+        eprintln!(
+            "size_of: Block {} B, BlockKind {} B, Span {} B, ListCtx {} B",
+            std::mem::size_of::<mdcore::md::parse::Block>(),
+            std::mem::size_of::<BlockKind>(),
+            std::mem::size_of::<Span>(),
+            std::mem::size_of::<mdcore::md::parse::ListCtx>(),
+        );
+    }
+
     #[test]
     fn galley_geometry_passes_the_editing_suite() {
         let ctx = ctx();
