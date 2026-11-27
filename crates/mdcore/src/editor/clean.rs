@@ -296,8 +296,13 @@ fn markdown_of(src: &str, blocks: &[Block], sel: &Range<usize>, plain: &str) -> 
                     .find(|s| s.range.start <= start && start < s.range.end)
                 {
                     Some(s) => {
+                        let o = openers(s.flags);
                         if s.flags & flags::LINK == 0 {
-                            starts.push((start, openers(s.flags)));
+                            starts.push((start, o));
+                        } else {
+                            // inside a link text: open the link again
+                            starts.push((start, format!("[{o}")));
+                            starts.push((start, format!("{o}[")));
                         }
                     }
                     None => {
@@ -346,8 +351,13 @@ fn markdown_of(src: &str, blocks: &[Block], sel: &Range<usize>, plain: &str) -> 
                     .find(|s| s.range.start < end && end <= s.range.end)
                 {
                     Some(s) => {
+                        let c = closers(s.flags);
                         if s.flags & flags::LINK == 0 {
-                            ends.push((end, closers(s.flags)));
+                            ends.push((end, c));
+                        } else if let Some(tail) = link_tail(src, s.range.end, last.range.end) {
+                            // inside or at the end of a link text: close the link
+                            ends.push((end, format!("{c}{tail}")));
+                            ends.push((end, format!("{tail}{c}")));
                         }
                     }
                     None => {
@@ -389,6 +399,44 @@ fn markdown_of(src: &str, blocks: &[Block], sel: &Range<usize>, plain: &str) -> 
         }
     }
     Markdown::None
+}
+
+/// The link syntax after a link text that ends at `from`: `](dest)`,
+/// `][ref]` or `]`, before `limit`. Only emphasis delimiters can come
+/// between the text and the `]`.
+fn link_tail(src: &str, from: usize, limit: usize) -> Option<&str> {
+    let limit = limit.min(src.len());
+    let open = from + src.get(from..limit)?.find(']')?;
+    if !src[from..open]
+        .chars()
+        .all(|c| matches!(c, '*' | '_' | '~' | '`'))
+    {
+        return None;
+    }
+    let b = src.as_bytes();
+    let mut i = open + 1;
+    match b.get(i) {
+        Some(b'(') => {
+            let mut depth = 0usize;
+            while i < limit {
+                match b[i] {
+                    b'\\' => i += 1,
+                    b'(' => depth += 1,
+                    b')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(&src[open..=i]);
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            None
+        }
+        Some(b'[') => src[i..limit].find(']').map(|j| &src[open..i + j + 1]),
+        _ => Some(&src[open..i]),
+    }
 }
 
 fn words(text: &str) -> Vec<&str> {
@@ -501,13 +549,41 @@ mod tests {
     }
 
     #[test]
-    fn part_of_a_link_falls_back_to_plain_text() {
+    fn part_of_a_link_keeps_the_link() {
         let src = "see [the docs](http://x.y) now\n";
         let o = src.find("docs").unwrap();
         let clip = copy(src, o..o + 4);
         assert_eq!(clip.plain, "docs");
-        assert_eq!(clip.markdown, "docs");
-        assert_eq!(clip.html, None);
+        assert_eq!(clip.markdown, "[docs](http://x.y)");
+        assert!(
+            clip.html
+                .unwrap()
+                .contains("<a href=\"http://x.y\">docs</a>")
+        );
+
+        let clip = copy(src, o..src.len() - 1);
+        assert_eq!(clip.markdown, "[docs](http://x.y) now");
+    }
+
+    /// The Omarchy case: a selection that stops after the link text,
+    /// before the full stop.
+    #[test]
+    fn a_selection_that_ends_after_a_link_text_keeps_all_formatting() {
+        let src = "Some **bold** and a [link](https://example.com).\n";
+        let clip = copy(src, 0..src.find("](").unwrap());
+        assert_eq!(clip.plain, "Some bold and a link");
+        assert_eq!(
+            clip.markdown,
+            "Some **bold** and a [link](https://example.com)"
+        );
+        assert!(clip.html.is_some());
+
+        let src = "a **[bold link](u)** b\n";
+        let o = src.find("link").unwrap();
+        assert_eq!(copy(src, o..o + 4).markdown, "[**link**](u)");
+        let src = "a [**bold link**](u) b\n";
+        let o = src.find("link").unwrap();
+        assert_eq!(copy(src, 2..o + 4).markdown, "[**bold link**](u)");
     }
 
     #[test]

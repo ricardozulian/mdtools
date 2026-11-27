@@ -292,6 +292,9 @@ struct Conv {
     out: String,
     para: String,
     heading: u8,
+    /// Open `div` elements, and the depth of a `div role="heading"`.
+    divs: usize,
+    heading_div: Option<usize>,
     quote: usize,
     lists: Vec<List>,
     /// The next block starts a list item: (marker, indent of the item).
@@ -408,6 +411,23 @@ impl Conv {
     // -------------------------------------------------------- tags
 
     fn open(&mut self, name: &str, attrs: &str) {
+        if name == "div" {
+            self.divs += 1;
+            // a heading made of a div (web search pages, web apps)
+            if self.pre.is_none()
+                && self.table.is_none()
+                && self.heading == 0
+                && attr(attrs, "role").is_some_and(|r| r.eq_ignore_ascii_case("heading"))
+            {
+                self.flush();
+                self.heading = attr(attrs, "aria-level")
+                    .and_then(|l| l.trim().parse::<u8>().ok())
+                    .unwrap_or(2)
+                    .clamp(1, 6);
+                self.heading_div = Some(self.divs);
+                return;
+            }
+        }
         if self.pre.is_some() {
             match name {
                 "br" => self.text("\n"),
@@ -588,6 +608,16 @@ impl Conv {
     }
 
     fn close(&mut self, name: &str) {
+        if name == "div" {
+            let depth = self.divs;
+            self.divs = depth.saturating_sub(1);
+            if self.heading_div == Some(depth) {
+                self.flush();
+                self.heading = 0;
+                self.heading_div = None;
+                return;
+            }
+        }
         if let Some((lang, code)) = &self.pre {
             if name == "pre" {
                 let block = fenced(lang, code);
@@ -1045,6 +1075,22 @@ mod tests {
             md(r#"<p><a href="https://x.y/a b">t</a></p>"#),
             "[t](<https://x.y/a b>)"
         );
+    }
+
+    #[test]
+    fn a_div_with_the_heading_role_is_a_heading() {
+        assert_eq!(
+            md(
+                r#"<div class="r"><div aria-level="3" role="heading"><span>Title</span></div><div>Some <b>bold</b></div></div>"#
+            ),
+            "### Title\n\nSome **bold**"
+        );
+        // no aria-level: level 2; nested divs inside the heading
+        assert_eq!(
+            md(r#"<div role="heading"><div>A</div></div><p>b</p>"#),
+            "## A\n\nb"
+        );
+        assert_eq!(md(r#"<div role="note">a</div><h1>t</h1>"#), "a\n\n# t");
     }
 
     #[test]
