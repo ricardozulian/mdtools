@@ -92,9 +92,24 @@ pub enum Action {
 pub fn translate(ev: &Event) -> Action {
     match ev {
         Event::Resize(w, h) => Action::Resize(*w, *h),
-        Event::Key(k) if k.kind != KeyEventKind::Release => translate_key(k),
+        Event::Key(k) if k.kind != KeyEventKind::Release => {
+            let action = translate_key(k);
+            if matches!(action, Action::Cut | Action::Copy | Action::Paste)
+                || k.code == KeyCode::Insert
+            {
+                crate::clipboard::trace(|| {
+                    format!("key {:?} {:?} -> {action:?}", k.code, k.modifiers)
+                });
+            }
+            action
+        }
         Event::Mouse(m) => translate_mouse(m),
-        Event::Paste(text) => Action::PasteText(text.clone()),
+        Event::Paste(text) => {
+            crate::clipboard::trace(|| {
+                format!("terminal paste {}", crate::clipboard::preview(Some(text)))
+            });
+            Action::PasteText(text.clone())
+        }
         _ => Action::None,
     }
 }

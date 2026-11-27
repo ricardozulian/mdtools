@@ -19,6 +19,11 @@ unicode-width.workspace = true
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3.18"
 
+# the Wayland clipboard (data-control protocol); without it arboard uses
+# only X11, which a Wayland desktop gives through XWayland, if at all
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { workspace = true, features = ["wayland-data-control"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
 

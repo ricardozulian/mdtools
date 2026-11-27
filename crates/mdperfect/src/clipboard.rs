@@ -5,8 +5,31 @@
 //! terminal emulator to set the local clipboard.
 
 use std::io::Write;
+use std::sync::OnceLock;
 
 use mdcore::editor::Clip;
+
+/// With the `MDPERFECT_TRACE` environment variable set, writes
+/// `[clipboard] msg` to stderr, for checks on a desktop that the developer
+/// cannot see. Send stderr to a file: the screen is on stdout.
+pub fn trace(msg: impl FnOnce() -> String) {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("MDPERFECT_TRACE").is_some()) {
+        eprintln!("[clipboard] {}", msg());
+    }
+}
+
+/// Byte count and the first 60 characters, for [`trace`].
+pub fn preview(text: Option<&str>) -> String {
+    match text {
+        Some(t) => format!(
+            "{} bytes {:?}",
+            t.len(),
+            t.chars().take(60).collect::<String>()
+        ),
+        None => "none".into(),
+    }
+}
 
 enum Backend {
     Arboard(Box<arboard::Clipboard>),
@@ -24,11 +47,18 @@ impl Clipboard {
         let force_osc52 =
             std::env::var_os("SSH_TTY").is_some() || std::env::var_os("SSH_CONNECTION").is_some();
         let backend = if force_osc52 {
+            trace(|| "backend OSC 52 (SSH session)".into());
             Backend::Osc52
         } else {
             match arboard::Clipboard::new() {
-                Ok(c) => Backend::Arboard(Box::new(c)),
-                Err(_) => Backend::Osc52,
+                Ok(c) => {
+                    trace(|| "backend arboard".into());
+                    Backend::Arboard(Box::new(c))
+                }
+                Err(e) => {
+                    trace(|| format!("backend OSC 52 (arboard failed: {e})"));
+                    Backend::Osc52
+                }
             }
         };
         Clipboard { backend }
@@ -39,21 +69,25 @@ impl Clipboard {
     /// OSC 52 sessions return `None` because clipboard reads are not broadly
     /// supported or safely permissioned by terminal emulators.
     pub fn get(&mut self) -> Option<String> {
-        match &mut self.backend {
+        let text = match &mut self.backend {
             Backend::Arboard(c) => c.get_text().ok(),
             // OSC 52 reads need terminal support+permission almost nobody
             // grants; paste over SSH via the terminal's own paste instead
             Backend::Osc52 => None,
-        }
+        };
+        trace(|| format!("read text {}", preview(text.as_deref())));
+        text
     }
 
     /// Reads the clipboard's HTML (a copy from a browser, Word, mail), if
     /// the native clipboard has some. OSC 52 sessions have none.
     pub fn get_html(&mut self) -> Option<String> {
-        match &mut self.backend {
+        let html = match &mut self.backend {
             Backend::Arboard(c) => c.get().html().ok().filter(|h| !h.trim().is_empty()),
             Backend::Osc52 => None,
-        }
+        };
+        trace(|| format!("read HTML {}", preview(html.as_deref())));
+        html
     }
 
     /// Puts a copy on the clipboard: its plain text, plus its HTML where
@@ -61,6 +95,18 @@ impl Clipboard {
     /// text, a word processor the HTML). OSC 52 carries plain text only.
     /// Returns a human-readable error on failure.
     pub fn set(&mut self, clip: &Clip) -> Result<(), String> {
+        let result = self.put(clip);
+        trace(|| {
+            format!(
+                "copy {result:?}: text {}, HTML {}",
+                preview(Some(&clip.plain)),
+                preview(clip.html.as_deref())
+            )
+        });
+        result
+    }
+
+    fn put(&mut self, clip: &Clip) -> Result<(), String> {
         let text = clip.plain.as_str();
         match &mut self.backend {
             Backend::Arboard(c) => match &clip.html {
