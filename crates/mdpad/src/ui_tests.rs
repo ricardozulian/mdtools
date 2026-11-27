@@ -38,6 +38,24 @@ fn press(h: &mut Harness<'static, MdPad>, m: Modifiers, key: Key) {
     frames(h);
 }
 
+/// A key press as the app gets it: through `sysclip::clipboard_keys`,
+/// which eframe calls before each frame (kittest does not).
+fn press_app(h: &mut Harness<'static, MdPad>, m: Modifiers, key: Key) -> Vec<Event> {
+    let mut events = vec![Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: m,
+    }];
+    crate::sysclip::clipboard_keys(&mut events);
+    for e in &events {
+        h.event(e.clone());
+    }
+    frames(h);
+    events
+}
+
 fn type_text(h: &mut Harness<'static, MdPad>, text: &str) {
     h.event(Event::Text(text.to_string()));
     frames(h);
@@ -228,4 +246,39 @@ fn undo_and_redo_keys() {
     assert_eq!(text(&h), "");
     press(&mut h, CTRL, Key::Y);
     assert_eq!(text(&h), "abc");
+}
+
+#[test]
+fn ctrl_c_and_ctrl_v_use_the_clipboard_of_mdpad() {
+    let mut h = mdpad("Some **bold** text");
+    formatted(&mut h);
+    press(&mut h, CTRL, Key::A);
+    assert!(matches!(press_app(&mut h, CTRL, Key::C)[..], [Event::Copy]));
+    assert_eq!(fake::get().0.as_deref(), Some("Some bold text"));
+    press(&mut h, CTRL, Key::End);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let ev = press_app(&mut h, CTRL, Key::V);
+    assert!(matches!(&ev[..], [Event::Paste(t)] if t == "Some bold text"));
+    assert_eq!(
+        text(&h),
+        "Some **bold** text
+
+Some **bold** text"
+    );
+    press(&mut h, CTRL, Key::A);
+    assert!(matches!(press_app(&mut h, CTRL, Key::X)[..], [Event::Cut]));
+    assert_eq!(text(&h), "");
+}
+
+#[test]
+fn ctrl_v_with_an_empty_clipboard_does_nothing() {
+    let mut h = mdpad("a");
+    assert!(press_app(&mut h, CTRL, Key::V).is_empty());
+    assert_eq!(text(&h), "a");
+    // Ctrl+Shift+V stays a key: it is the Paste as Plain Text shortcut
+    fake::set("b", Some("<h1>b</h1>"));
+    let ev = press_app(&mut h, CTRL.plus(SHIFT), Key::V);
+    assert!(matches!(ev[..], [Event::Key { .. }]));
+    // plain "b" before "a" (the caret is at 0), not the "# b" of the HTML
+    assert_eq!(text(&h), "ba");
 }

@@ -105,7 +105,7 @@ const SHORTCUTS: &[(Modifiers, Key, Cmd)] = &[
 ];
 
 fn shortcut_text(ctx: &egui::Context, cmd: Cmd) -> String {
-    // egui itself turns these keys into clipboard events
+    // `sysclip::clipboard_keys` turns these keys into clipboard events
     let clipboard = match cmd {
         Cmd::Cut => Some(Key::X),
         Cmd::Copy => Some(Key::C),
@@ -729,6 +729,10 @@ impl MdPad {
 }
 
 impl eframe::App for MdPad {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        sysclip::clipboard_keys(&mut raw.events);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);

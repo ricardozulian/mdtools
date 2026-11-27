@@ -32,6 +32,10 @@ fn main() -> eframe::Result {
             .with_inner_size([1000.0, 760.0])
             .with_min_inner_size([480.0, 320.0])
             .with_drag_and_drop(true),
+        // mdpad turns the clipboard keys into events itself
+        // (`sysclip::clipboard_keys`): egui-winit's clipboard read gets no
+        // text on some Wayland desktops (Omarchy), and then it drops the key
+        clipboard_shortcuts: false,
         ..Default::default()
     };
     eframe::run_native(

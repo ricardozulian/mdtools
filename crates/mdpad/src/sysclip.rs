@@ -3,6 +3,7 @@
 
 use std::sync::OnceLock;
 
+use eframe::egui;
 use mdcore::editor::Clip;
 
 /// Writes a clipboard event to stderr when the `MDPAD_TRACE` environment
@@ -24,6 +25,43 @@ pub fn preview(text: Option<&str>) -> String {
         ),
         None => "none".into(),
     }
+}
+
+/// Turns the clipboard keys (Ctrl+X/C/V, Cmd on macOS, and the Cut, Copy
+/// and Paste keys) into cut, copy and paste events, as egui-winit does
+/// with `clipboard_shortcuts`. The paste text comes from [`text`], the
+/// clipboard read of the Edit menu. A paste with an empty clipboard is
+/// removed.
+pub fn clipboard_keys(events: &mut Vec<egui::Event>) {
+    use egui::{Event, Key};
+    events.retain_mut(|ev| {
+        let Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } = *ev
+        else {
+            return true;
+        };
+        let cmd = modifiers.command_only();
+        let new = if key == Key::Cut || (cmd && key == Key::X) {
+            Event::Cut
+        } else if key == Key::Copy || (cmd && key == Key::C) {
+            Event::Copy
+        } else if key == Key::Paste || (cmd && key == Key::V) {
+            let t = text();
+            trace(|| format!("paste key {key:?}: text {}", preview(t.as_deref())));
+            match t {
+                Some(t) => Event::Paste(t),
+                None => return false,
+            }
+        } else {
+            return true;
+        };
+        *ev = new;
+        true
+    });
 }
 
 /// Writes copies to the clipboard. The native clipboard object stays open:

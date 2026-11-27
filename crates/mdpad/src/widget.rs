@@ -105,9 +105,8 @@ fn is_paste_key(key: Key, m: Modifiers) -> bool {
 
 /// The paste command for the clipboard: its text and, when present, its
 /// HTML (it comes in as Markdown when it has structure). All pastes read
-/// the clipboard here, also a key paste that egui read already (`egui`):
-/// on Wayland, egui's text can differ from the text of the clipboard
-/// that mdpad writes. `source` names the key or menu for the trace.
+/// the clipboard here; the text of a paste event (`egui`) is the
+/// fallback. `source` names the key or menu for the trace.
 pub fn paste_cmd(source: &str, egui: Option<String>) -> Option<EditCmd> {
     let own = sysclip::text();
     let html = sysclip::html();
@@ -209,13 +208,13 @@ pub fn show(
                     key_cmd(key, modifiers)
                 }
                 Event::Text(t) if !t.chars().any(char::is_control) => Some(EditCmd::Insert(t)),
-                Event::Paste(t) => paste_cmd("egui paste key", Some(t)),
+                Event::Paste(t) => paste_cmd("paste event", Some(t)),
                 Event::Copy => {
-                    sysclip::trace(|| "egui copy key".into());
+                    sysclip::trace(|| "copy event".into());
                     Some(EditCmd::Copy)
                 }
                 Event::Cut => {
-                    sysclip::trace(|| "egui cut key".into());
+                    sysclip::trace(|| "cut event".into());
                     Some(EditCmd::Cut)
                 }
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
