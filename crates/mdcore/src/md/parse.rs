@@ -180,6 +180,22 @@ fn item_marker(src: &str, start: usize) -> String {
     format!("{} ", &s[..end])
 }
 
+/// The offset after a task checkbox ("[ ] ", "[x] ") at `at`, or `at`.
+fn after_checkbox(src: &str, at: usize) -> usize {
+    let s = src[at..].trim_start_matches([' ', '\t']);
+    let skipped = src.len() - at - s.len();
+    let b = s.as_bytes();
+    if b.len() >= 3 && b[0] == b'[' && b[2] == b']' {
+        let mut end = at + skipped + 3;
+        if src[end..].starts_with(' ') {
+            end += 1;
+        }
+        end
+    } else {
+        at
+    }
+}
+
 struct ItemCtx {
     marker: String,
     task: Option<bool>,
@@ -488,9 +504,16 @@ impl<'a> Builder<'a> {
                 self.finish(range.end);
                 // an item with no content produced no block; emit an empty
                 // one so the caret has somewhere to sit after its marker
-                let unclaimed = self.items.last().map(|i| (i.fresh, i.marker.len()));
-                if let Some((true, mlen)) = unclaimed {
-                    let content = (range.start + mlen).min(range.end);
+                let unclaimed = self
+                    .items
+                    .last()
+                    .map(|i| (i.fresh, i.marker.len(), i.task.is_some()));
+                if let Some((true, mlen, task)) = unclaimed {
+                    let mut content = (range.start + mlen).min(range.end);
+                    if task {
+                        // the caret sits after the checkbox, not inside "[ ] "
+                        content = after_checkbox(self.src, content).min(range.end);
+                    }
                     let list = self.list_ctx();
                     self.blocks.push(Block {
                         kind: BlockKind::Paragraph,
@@ -649,6 +672,16 @@ mod tests {
         assert_eq!(texts(src, &blocks[1]), vec!["Some ", "bold", " text"]);
         assert_eq!(blocks[1].spans[1].flags, flags::BOLD);
         assert_eq!(&src[blocks[1].spans[1].range.clone()], "bold");
+    }
+
+    #[test]
+    fn an_empty_task_item_puts_the_caret_after_its_box() {
+        for (src, at) in [("- a\n- [ ] \n", 10), ("- a\n- [x]\n", 9), ("- a\n- \n", 6)] {
+            let blocks = parse(src);
+            let empty = blocks.last().unwrap();
+            assert!(empty.spans.is_empty(), "{src:?}");
+            assert_eq!(empty.range, at..at, "{src:?}");
+        }
     }
 
     #[test]

@@ -124,6 +124,9 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
         c.ed.cursor = 7;
         c.run(EditCmd::Enter);
         c.expect_text("- [ ] a\n- [ ] \n");
+        // the caret sits after the new box, not between "- " and "[ ] "
+        c.run(EditCmd::Insert("b".into()));
+        c.expect_text("- [ ] a\n- [ ] b\n");
     }
     {
         let src = "> quoted text\n";
