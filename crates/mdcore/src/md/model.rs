@@ -222,7 +222,9 @@ impl DocModel {
     /// Safe region boundary at block `i` (of the old list), checked in the
     /// new text at `pos` (the block's start in the new text).
     fn boundary_ok(src: &str, b: &Block, pos: usize) -> bool {
-        b.quote_depth == 0
+        // an empty line depends on the blocks around it: never a boundary
+        !b.is_empty_line()
+            && b.quote_depth == 0
             && b.list.is_none()
             && (pos == 0 || src[..pos].ends_with("\n\n"))
             && !matches!(src.as_bytes().get(pos), Some(b' ' | b'\t'))
@@ -286,17 +288,23 @@ impl DocModel {
             // Boundary check: parse once more including the next block. An
             // unclosed construct in the region (open fence, raw HTML) would
             // swallow it; then the region is not independent.
-            let next_end = if k + 1 < n {
-                (old[k + 1].range.start as isize + delta) as usize
+            // the next block is a real one; the empty lines after it come
+            // along (a region ends at a block, not inside a blank run)
+            let k2 = (k + 1..n).find(|&i| !old[i].is_empty_line()).unwrap_or(n);
+            let next_end = if k2 < n {
+                // the start of its line: a list item's block starts after
+                // the marker
+                let pos = (old[k2].range.start as isize + delta) as usize;
+                src[..pos].rfind('\n').map_or(0, |i| i + 1)
             } else {
                 src.len()
             };
-            let mut ext = parse::parse_region(src, start..next_end);
-            let mut want = vec![old[k].clone()];
+            let ext = parse::parse_region(src, start..next_end);
+            let mut want = old[k..k2].to_vec();
             parse::shift_blocks(&mut want, delta);
-            if ext.len() != fresh.len() + 1
+            if ext.len() != fresh.len() + want.len()
                 || ext[..fresh.len()] != fresh[..]
-                || ext.pop().as_ref() != want.first()
+                || ext[fresh.len()..] != want[..]
             {
                 return None;
             }

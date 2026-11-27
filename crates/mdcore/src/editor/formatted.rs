@@ -123,13 +123,7 @@ impl Editor {
                         .all(|s| s.display(self.buffer.text()).trim().is_empty())
                 });
                 if empty_item {
-                    // Enter on an empty item deletes the marker and exits the list
-                    let line = self.buffer.line_of(self.cursor);
-                    let ls = self.buffer.line_start(line);
-                    if ls < self.cursor {
-                        self.history.break_group();
-                        self.apply_edit(ls..self.cursor, "");
-                    }
+                    self.exit_list(geo);
                     return;
                 }
                 // continue the list with the same literal marker (+ empty box)
@@ -155,6 +149,32 @@ impl Editor {
         }
         self.history.break_group();
         self.apply_edit(at..at, &insertion);
+    }
+
+    /// Enter on an empty list item: removes the item's line content and
+    /// leaves the caret on an empty line below the list. An empty line is
+    /// a blank line with a blank line on each side (the rule is in
+    /// `md::parse::with_empty_lines`); a text line right under an item
+    /// would continue that item.
+    fn exit_list(&mut self, geo: &mut dyn Geometry) {
+        let line = self.buffer.line_of(geo.snap(&self.buffer, self.cursor));
+        let range = self.buffer.line_range(line);
+        let blank = |l: usize| self.buffer.line(l).trim().is_empty();
+        let above = (0..line).rev().take_while(|&l| blank(l)).count();
+        let at_doc_start = above == line;
+        let below = (line + 1..self.buffer.line_count())
+            .take_while(|&l| blank(l))
+            .count();
+        let to_doc_end = line + 1 + below == self.buffer.line_count();
+        // the caret line is line `above + prefix + 1` of its blank run: even
+        // after a block, odd at the document start
+        let odd = (above + 1) % 2 == 1;
+        let prefix = if odd != at_doc_start { "\n" } else { "" };
+        // between two blocks, a blank line must follow it
+        let suffix = if below == 0 && !to_doc_end { "\n" } else { "" };
+        self.history.break_group();
+        self.apply_edit(range.clone(), &format!("{prefix}{suffix}"));
+        self.cursor = range.start + prefix.len();
     }
 
     pub(super) fn formatted_backspace(&mut self, geo: &mut dyn Geometry) {

@@ -586,7 +586,7 @@ impl<'a> Builder<'a> {
 
 /// Parses Markdown into source-mapped display blocks.
 pub fn parse(src: &str) -> Vec<Block> {
-    match front_matter(src) {
+    let blocks = match front_matter(src) {
         Some((block, content)) => {
             let mut blocks = vec![Block {
                 kind: BlockKind::Metadata,
@@ -599,24 +599,145 @@ pub fn parse(src: &str) -> Vec<Block> {
                     range: content,
                 }],
             }];
-            blocks.extend(parse_region(src, block.end..src.len()));
-            blocks.shrink_to_fit();
+            blocks.extend(parse_blocks(src, block.end..src.len()));
             blocks
         }
-        None => {
-            let mut blocks = Builder::new(src).build();
-            blocks.shrink_to_fit();
-            blocks
-        }
-    }
+        None => Builder::new(src).build(),
+    };
+    let mut blocks = with_empty_lines(src, blocks, 0..src.len());
+    blocks.shrink_to_fit();
+    blocks
 }
 
 /// Parses only `src[range]` as a stand-alone document (no front matter)
-/// and returns blocks with offsets into the whole `src`.
+/// and returns blocks with offsets into the whole `src`. `range` must
+/// start at 0 or at a block start, and end at the end of `src` or at the
+/// start of a block's line (as the incremental parse uses it): the empty
+/// lines then come out as in [`parse`].
 pub fn parse_region(src: &str, range: Range<usize>) -> Vec<Block> {
+    with_empty_lines(src, parse_blocks(src, range.clone()), range)
+}
+
+/// The Markdown blocks of `src[range]`, without empty lines.
+fn parse_blocks(src: &str, range: Range<usize>) -> Vec<Block> {
     let mut blocks = Builder::new(&src[range.clone()]).build_with(options());
     shift_blocks(&mut blocks, range.start as isize);
     blocks
+}
+
+impl Block {
+    /// An empty line of the formatted view: a blank line where the user
+    /// can type a new paragraph (see [`with_empty_lines`]).
+    pub fn is_empty_line(&self) -> bool {
+        self.kind == BlockKind::Paragraph
+            && self.list.is_none()
+            && self.quote_depth == 0
+            && self.spans.is_empty()
+            && self.range.is_empty()
+    }
+}
+
+/// The start of the line that contains `off`.
+fn line_start(src: &str, off: usize) -> usize {
+    src[..off].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// The start of the first line after block `b`'s content, or past the
+/// end of `src` when the content ends on the last line.
+fn line_after(src: &str, b: &Block) -> usize {
+    let end = if b.kind == BlockKind::CodeBlock {
+        // blank lines inside a code block are code
+        if b.range.end == 0 || src[..b.range.end].ends_with('\n') {
+            return b.range.end;
+        }
+        b.range.end
+    } else {
+        // other block ranges can take in the blank lines after them
+        b.range.start + src[b.range.clone()].trim_end().len()
+    };
+    src[end..].find('\n').map_or(src.len() + 1, |i| end + i + 1)
+}
+
+/// Adds an empty paragraph ([`Block::is_empty_line`]) for each blank line
+/// that does more than separate two blocks, so the formatted view has a
+/// place for the caret there. Enter at the end of a paragraph inserts two
+/// newlines; the line between them must be such a place.
+///
+/// In a run of `m` blank lines (1-based line `i`):
+/// - between two blocks: the even lines with `i < m` ("a\n\n\n\nb" has one);
+/// - at the document end: the even lines with `i <= m`, where the line
+///   after a final newline counts ("a\n\n" has one, "a\n" has none);
+/// - at the document start: the odd lines with `i < m` ("\n\na" has one).
+///
+/// `blocks` are the blocks of `src[region]`. The region starts at 0 or at
+/// a block, and ends at the end of `src` or at the start of a block's line.
+fn with_empty_lines(src: &str, blocks: Vec<Block>, region: Range<usize>) -> Vec<Block> {
+    if blocks.is_empty() && region.start == 0 && region.end == src.len() {
+        return blocks; // a blank document is one empty line already
+    }
+    let mut out = Vec::with_capacity(blocks.len());
+    let mut from = region.start;
+    let mut at_start = region.start == 0;
+    for b in blocks {
+        empty_lines_in(
+            src,
+            from,
+            Some(line_start(src, b.range.start)),
+            at_start,
+            &mut out,
+        );
+        from = line_after(src, &b);
+        at_start = false;
+        out.push(b);
+    }
+    let to = (region.end < src.len()).then_some(region.end);
+    empty_lines_in(src, from, to, at_start, &mut out);
+    out
+}
+
+/// Pushes the empty lines of the gap from line start `from` to the line
+/// start `to` (`None`: to the end of the document).
+fn empty_lines_in(src: &str, from: usize, to: Option<usize>, at_start: bool, out: &mut Vec<Block>) {
+    let mut run: Vec<usize> = Vec::new();
+    let mut run_at_start = at_start;
+    let mut at_end = false;
+    let mut p = from;
+    while p <= src.len() && to.is_none_or(|t| p < t) {
+        let q = src[p..].find('\n').map_or(src.len(), |i| p + i);
+        if src[p..q].trim().is_empty() {
+            run.push(p);
+        } else {
+            push_empty_lines(&run, run_at_start, false, out);
+            run.clear();
+            run_at_start = false;
+        }
+        if q == src.len() {
+            at_end = to.is_none();
+            break;
+        }
+        p = q + 1;
+    }
+    push_empty_lines(&run, run_at_start, at_end, out);
+}
+
+fn push_empty_lines(run: &[usize], at_start: bool, at_end: bool, out: &mut Vec<Block>) {
+    let m = run.len();
+    let lines = match (at_start, at_end) {
+        (true, true) => return,
+        (true, false) => (1..m).step_by(2),
+        (false, true) => (2..m + 1).step_by(2),
+        (false, false) => (2..m).step_by(2),
+    };
+    for i in lines {
+        let at = run[i - 1];
+        out.push(Block {
+            kind: BlockKind::Paragraph,
+            quote_depth: 0,
+            list: None,
+            range: at..at,
+            spans: Vec::new(),
+        });
+    }
 }
 
 fn shift_range(r: &mut Range<usize>, delta: isize) {
@@ -672,6 +793,64 @@ mod tests {
         assert_eq!(texts(src, &blocks[1]), vec!["Some ", "bold", " text"]);
         assert_eq!(blocks[1].spans[1].flags, flags::BOLD);
         assert_eq!(&src[blocks[1].spans[1].range.clone()], "bold");
+    }
+
+    /// Offsets of the empty lines in `src`.
+    fn empty_lines(src: &str) -> Vec<usize> {
+        parse(src)
+            .iter()
+            .filter(|b| b.is_empty_line())
+            .map(|b| b.range.start)
+            .collect()
+    }
+
+    #[test]
+    fn blank_lines_that_only_separate_blocks_are_no_empty_lines() {
+        for src in [
+            "",
+            "\n",
+            "abc",
+            "abc\n",
+            "abc\n\ndef\n",
+            "abc\n\n\ndef\n",
+            "- a\n\n- b\n",
+        ] {
+            assert_eq!(empty_lines(src), Vec::<usize>::new(), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn empty_lines_between_blocks_and_at_the_ends() {
+        let cases: &[(&str, &[usize])] = &[
+            ("abc\n\n\n\ndef\n", &[5]),
+            ("abc\n\n\n\n\n\ndef\n", &[5, 7]),
+            ("abc\n\n", &[5]),
+            ("abc\n\n\n", &[5]),
+            ("abc\n\n\n\n", &[5, 7]),
+            ("\n\nabc\n", &[0]),
+            ("# T\n\n\n\n- a\n", &[5]),
+            ("- one\n\n\n\n- two\n", &[7]),
+            // blank lines inside a code block are code
+            ("```\na\n\n\n\nb\n```\n", &[]),
+            ("```\na\n```\n\n\n\nb\n", &[11]),
+        ];
+        for (src, want) in cases {
+            assert_eq!(empty_lines(src), *want, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_region_parse_gives_the_same_empty_lines() {
+        let src = "abc\n\n\n\ndef\n\n\n\nghi\n";
+        let full = parse(src);
+        // regions as the incremental parse uses them: from a block start
+        // to a block's line start, or to the end
+        let def = src.find("def").unwrap();
+        let ghi = src.find("ghi").unwrap();
+        let mut parts = parse_region(src, 0..def);
+        parts.extend(parse_region(src, def..ghi));
+        parts.extend(parse_region(src, ghi..src.len()));
+        assert_eq!(parts, full);
     }
 
     #[test]

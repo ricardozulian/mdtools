@@ -1518,9 +1518,12 @@ mod tests {
         a.handle(Action::Enter);
         assert_eq!(a.ed.buffer.text(), "- one\n- \n- two\n");
         assert_eq!(a.ed.cursor, 8); // after the new "- "
-        // Enter again on the now-empty item exits the list
+        // Enter again on the now-empty item exits the list: the caret is on
+        // an empty line between two blank lines
         a.handle(Action::Enter);
-        assert_eq!(a.ed.buffer.text(), "- one\n\n- two\n");
+        assert_eq!(a.ed.buffer.text(), "- one\n\n\n\n- two\n");
+        a.handle(Action::Insert('x'));
+        assert_eq!(a.ed.buffer.text(), "- one\n\nx\n\n- two\n");
     }
 
     #[test]

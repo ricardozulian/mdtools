@@ -111,7 +111,97 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
         c.expect_text("- one\n- \n- two\n");
         c.expect_cursor(8);
         c.run(EditCmd::Enter);
-        c.expect_text("- one\n\n- two\n");
+        c.expect_text("- one\n\n\n\n- two\n");
+        c.expect_cursor(7);
+        c.run(EditCmd::Insert("x".into()));
+        c.expect_text("- one\n\nx\n\n- two\n");
+    }
+    {
+        let mut c = case(
+            "Enter on an empty item at the end leaves the list",
+            "- [ ] a\n- [ ] b\n",
+            make,
+        );
+        c.ed.cursor = 15;
+        c.run(EditCmd::Enter);
+        c.expect_text("- [ ] a\n- [ ] b\n- [ ] \n");
+        c.run(EditCmd::Enter);
+        c.expect_text("- [ ] a\n- [ ] b\n\n\n");
+        c.expect_cursor(17);
+        c.run(EditCmd::Enter);
+        c.expect_text("- [ ] a\n- [ ] b\n\n\n\n\n");
+        c.expect_cursor(19);
+        c.run(EditCmd::Insert("x".into()));
+        c.expect_text("- [ ] a\n- [ ] b\n\n\n\nx\n");
+    }
+    {
+        let mut c = case("Enter at the end of the document", "abc", make);
+        c.ed.cursor = 3;
+        c.run(EditCmd::Enter);
+        c.expect_text("abc\n\n");
+        c.expect_cursor(5);
+        c.run(EditCmd::Insert("x".into()));
+        c.expect_text("abc\n\nx");
+    }
+    {
+        let mut c = case("Enter twice makes two empty lines", "abc\n", make);
+        c.ed.cursor = 3;
+        c.run(EditCmd::Enter);
+        c.run(EditCmd::Enter);
+        c.expect_text("abc\n\n\n\n\n");
+        c.expect_cursor(7);
+        c.mv(Motion::Up);
+        c.expect_cursor(5);
+        c.run(EditCmd::Insert("x".into()));
+        c.expect_text("abc\n\nx\n\n\n");
+    }
+    {
+        let src = "abc\n\ndef\n";
+        let mut c = case("Enter between two paragraphs", src, make);
+        c.ed.cursor = 3;
+        c.run(EditCmd::Enter);
+        c.expect_text("abc\n\n\n\ndef\n");
+        c.expect_cursor(5);
+        c.run(EditCmd::Insert("x".into()));
+        c.expect_text("abc\n\nx\n\ndef\n");
+    }
+    {
+        let src = "abc\n\n\n\ndef\n";
+        let mut c = case("the caret goes down onto an empty line and back", src, make);
+        c.ed.cursor = 0;
+        c.mv(Motion::Down);
+        c.expect_cursor(5);
+        c.mv(Motion::Down);
+        c.expect_cursor(7);
+        c.mv(Motion::Up);
+        c.mv(Motion::Up);
+        c.expect_cursor(0);
+    }
+    {
+        let src = "abc\n\n\n\ndef\n";
+        let mut c = case("Backspace on an empty line removes it", src, make);
+        c.ed.cursor = 5;
+        c.run(EditCmd::Backspace);
+        c.expect_text("abc\n\ndef\n");
+        c.expect_cursor(3);
+    }
+    {
+        let src = "abc\n\n\n\ndef\n";
+        let mut c = case(
+            "Delete at the end of a paragraph removes the empty line",
+            src,
+            make,
+        );
+        c.ed.cursor = 3;
+        c.run(EditCmd::Delete);
+        c.expect_text("abc\n\ndef\n");
+    }
+    {
+        let src = "abc\n\ndef\n";
+        let mut c = case("a single blank line is no empty line", src, make);
+        c.ed.cursor = 1;
+        c.mv(Motion::Down);
+        c.expect_cursor(6);
     }
     {
         let mut c = case("Enter keeps the literal ordered marker", "1. one\n", make);

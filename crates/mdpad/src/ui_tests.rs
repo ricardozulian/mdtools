@@ -133,6 +133,38 @@ fn classic_clipboard_keys_cut_copy_and_paste() {
     assert_eq!(text(&h), "two");
 }
 
+/// The steps of the Omarchy check: Enter at the end of a task list, Enter
+/// on the new empty item, then a paste of an own copy.
+#[test]
+fn enter_leaves_a_task_list_and_a_paste_goes_below_it() {
+    let mut h = mdpad("Some **bold** text\n\n- [ ] a task\n- [x] done\n");
+    formatted(&mut h);
+    press(&mut h, CTRL, Key::Home);
+    press(&mut h, SHIFT, Key::End);
+    h.event(Event::Copy);
+    frames(&mut h);
+    press(&mut h, CTRL, Key::End);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    let (plain, _) = fake::get();
+    h.event(Event::Paste(plain.unwrap()));
+    frames(&mut h);
+    assert_eq!(
+        text(&h),
+        "Some **bold** text\n\n- [ ] a task\n- [x] done\n\nSome **bold** text\n"
+    );
+}
+
+#[test]
+fn enter_at_the_end_of_a_paragraph_starts_a_new_one() {
+    let mut h = mdpad("abc");
+    formatted(&mut h);
+    press(&mut h, CTRL, Key::End);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    type_text(&mut h, "x");
+    assert_eq!(text(&h), "abc\n\nx");
+}
+
 #[test]
 fn html_from_the_web_comes_in_as_markdown() {
     let mut h = mdpad("");

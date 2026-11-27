@@ -249,7 +249,13 @@ impl Geometry for CellView {
                 candidate_row > row && candidate_row >= target
             };
             if reached {
-                return candidate;
+                // a skipped row's anchor can map to a later row (a blank
+                // line before an empty line): land on that row at the goal
+                return if candidate_row == probe as usize {
+                    candidate
+                } else {
+                    self.offset_at(src, candidate_row, goal)
+                };
             }
             probe += step;
         }
