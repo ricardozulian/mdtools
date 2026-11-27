@@ -131,7 +131,7 @@ const FACES: Faces = Faces {
 /// The first candidate font file that opens. The file is memory-mapped, not
 /// read: only the pages egui touches (the glyphs in use) take RAM, and
 /// they are shared file pages, not private memory (about 6 MB less).
-fn load(candidates: &[(&str, u32)]) -> Option<FontData> {
+fn load(candidates: &[(&str, u32)]) -> Option<(FontData, String)> {
     candidates.iter().find_map(|(path, index)| {
         let file = std::fs::File::open(path).ok()?;
         // SAFETY: a system font file, which nothing changes while mdpad
@@ -140,8 +140,64 @@ fn load(candidates: &[(&str, u32)]) -> Option<FontData> {
             Ok(map) => Arc::new(map),
             Err(_) => Arc::new(std::fs::read(path).ok()?),
         };
-        Some(FontData::from_blob(blob, *index))
+        Some((FontData::from_blob(blob, *index), path.to_string()))
     })
+}
+
+/// The font file (and face index) that fontconfig gives for `pattern`,
+/// the desktop's own choice for "sans-serif" or "monospace".
+#[cfg(all(unix, not(target_os = "macos")))]
+fn fontconfig(pattern: &str) -> Option<(String, u32)> {
+    let out = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}\n%{index}", pattern])
+        .output()
+        .ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let mut lines = text.lines();
+    let file = lines.next()?.trim().to_string();
+    let index = lines
+        .next()
+        .and_then(|i| i.trim().parse().ok())
+        .unwrap_or(0);
+    (out.status.success() && !file.is_empty()).then_some((file, index))
+}
+
+/// The desktop's own fonts, after mdpad's own choice in each chain: they
+/// cover the symbols that the chosen faces lack (box lines, arrows).
+fn desktop_fallbacks() -> Vec<(String, u32)> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        ["sans-serif", "monospace"]
+            .into_iter()
+            .filter_map(fontconfig)
+            .collect()
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    Vec::new()
+}
+
+/// Symbols of the check sample: each one must come from some font of the
+/// chain, or it shows as a box.
+const PROBE: &str = "—→←┌─┐⚠✅❌📄😀🔗👁";
+
+/// With `MDPAD_TRACE`: writes which font of each family has each probe
+/// symbol, once (the fonts are ready after the first frame).
+pub fn trace_coverage(ctx: &Context) {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    if !crate::trace::on() {
+        return;
+    }
+    DONE.call_once(|| {
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let chars = ctx.fonts_mut(|f| f.characters(&family).clone());
+            for c in PROBE.chars() {
+                let fonts = chars.get(&c).map_or("MISSING".into(), |v| v.join(", "));
+                crate::trace::line("fonts", || {
+                    format!("{family:?} {c} U+{:04X}: {fonts}", c as u32)
+                });
+            }
+        }
+    });
 }
 
 /// Installs system fonts (when present) in front of egui's defaults and
@@ -159,8 +215,14 @@ pub fn install(ctx: &Context) {
         .cloned()
         .unwrap_or_default();
 
+    let mut loaded: Vec<String> = Vec::new();
     let mut add = |name: &str, faces: &[(&str, u32)]| -> Option<String> {
-        let data = load(faces)?;
+        let (data, path) = load(faces)?;
+        crate::trace::line("fonts", || format!("{name}: {path}"));
+        if loaded.contains(&path) && name.starts_with("desktop") {
+            return None;
+        }
+        loaded.push(path);
         defs.font_data.insert(name.to_string(), Arc::new(data));
         Some(name.to_string())
     };
@@ -171,12 +233,22 @@ pub fn install(ctx: &Context) {
     let mono = add("sys-mono", FACES.mono);
     let mono_bold = add("sys-mono-bold", FACES.mono_bold);
     let symbols = add("sys-symbols", FACES.symbols);
+    let desktop: Vec<String> = desktop_fallbacks()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (path, index))| add(&format!("desktop-{i}"), &[(path.as_str(), *index)]))
+        .collect();
 
-    // fallback chain shared by every family: the system symbols font, then
-    // egui's built-in fonts (emoji, extra coverage)
+    // fallback chain shared by every family: the system symbols font, the
+    // code font (box lines), the desktop's own fonts, then egui's built-in
+    // fonts (emoji, extra coverage)
     let chain = |first: Vec<Option<String>>, base: &Vec<String>| -> Vec<String> {
         let mut v: Vec<String> = first.into_iter().flatten().collect();
-        v.extend(symbols.iter().cloned());
+        for f in symbols.iter().chain(mono.iter()).chain(desktop.iter()) {
+            if !v.contains(f) {
+                v.push(f.clone());
+            }
+        }
         for f in base {
             if !v.contains(f) {
                 v.push(f.clone());
@@ -205,7 +277,31 @@ pub fn install(ctx: &Context) {
     );
     defs.families.insert(
         FontFamily::Name(MONO_BOLD.into()),
-        chain(vec![mono_bold, mono], &base_mono),
+        chain(vec![mono_bold, mono.clone()], &base_mono),
     );
     ctx.set_fonts(defs);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{FontId, RawInput};
+
+    /// The symbols of the Omarchy check sample show with the fonts of
+    /// this machine (on Omarchy the body font has no box lines).
+    #[test]
+    fn the_font_chains_have_the_sample_symbols() {
+        let ctx = Context::default();
+        install(&ctx);
+        let mut out = ctx.run_ui(RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let id = FontId::new(14.0, family.clone());
+            let missing: String = PROBE
+                .chars()
+                .filter(|&c| !ctx.fonts_mut(|f| f.has_glyph(&id, c)))
+                .collect();
+            assert!(missing.is_empty(), "{family:?} lacks {missing:?}");
+        }
+    }
 }

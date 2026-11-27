@@ -14,6 +14,7 @@ mod markup;
 mod page;
 mod sysclip;
 mod theme;
+mod trace;
 mod widget;
 
 use std::path::PathBuf;

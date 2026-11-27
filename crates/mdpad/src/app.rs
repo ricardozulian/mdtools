@@ -736,6 +736,7 @@ impl eframe::App for MdPad {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
+        crate::fonts::trace_coverage(&ctx);
         if let Some((_, t)) = &mut self.notice
             && t.is_nan()
         {

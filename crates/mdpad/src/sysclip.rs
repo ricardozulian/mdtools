@@ -1,18 +1,13 @@
 //! The system clipboard. Test builds use a clipboard in memory (one per
 //! test thread), so the tests never change the user's clipboard.
 
-use std::sync::OnceLock;
-
 use eframe::egui;
 use mdcore::editor::Clip;
 
 /// Writes a clipboard event to stderr when the `MDPAD_TRACE` environment
 /// variable is set (for checks on a Linux desktop).
 pub fn trace(msg: impl FnOnce() -> String) {
-    static ON: OnceLock<bool> = OnceLock::new();
-    if *ON.get_or_init(|| std::env::var_os("MDPAD_TRACE").is_some()) {
-        eprintln!("[clipboard] {}", msg());
-    }
+    crate::trace::line("clipboard", msg);
 }
 
 /// The start of `text` for a trace line.
