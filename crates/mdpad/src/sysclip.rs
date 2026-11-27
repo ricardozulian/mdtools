@@ -1,7 +1,30 @@
 //! The system clipboard. Test builds use a clipboard in memory (one per
 //! test thread), so the tests never change the user's clipboard.
 
+use std::sync::OnceLock;
+
 use mdcore::editor::Clip;
+
+/// Writes a clipboard event to stderr when the `MDPAD_TRACE` environment
+/// variable is set (for checks on a Linux desktop).
+pub fn trace(msg: impl FnOnce() -> String) {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("MDPAD_TRACE").is_some()) {
+        eprintln!("[clipboard] {}", msg());
+    }
+}
+
+/// The start of `text` for a trace line.
+pub fn preview(text: Option<&str>) -> String {
+    match text {
+        Some(t) => format!(
+            "{} bytes {:?}",
+            t.len(),
+            t.chars().take(60).collect::<String>()
+        ),
+        None => "none".into(),
+    }
+}
 
 /// Writes copies to the clipboard. The native clipboard object stays open:
 /// on X11 the copied data goes away with the last clipboard object.
@@ -20,13 +43,21 @@ impl Writer {
             if self.native.is_none() {
                 self.native = arboard::Clipboard::new().ok();
             }
-            match (self.native.as_mut(), &clip.html) {
+            let ok = match (self.native.as_mut(), &clip.html) {
                 (Some(c), Some(html)) => {
                     c.set_html(html.as_str(), Some(clip.plain.as_str())).is_ok()
                 }
                 (Some(c), None) => c.set_text(clip.plain.as_str()).is_ok(),
                 (None, _) => false,
-            }
+            };
+            trace(|| {
+                format!(
+                    "copy ok={ok} plain {} html {}",
+                    preview(Some(&clip.plain)),
+                    preview(clip.html.as_deref())
+                )
+            });
+            ok
         }
         #[cfg(test)]
         {

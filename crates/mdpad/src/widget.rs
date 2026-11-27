@@ -103,13 +103,31 @@ fn is_paste_key(key: Key, m: Modifiers) -> bool {
     key == Key::Insert && m.shift && !m.ctrl
 }
 
-/// The paste command for clipboard text and, when present, its HTML (it
-/// comes in as Markdown when it has structure).
-pub fn paste_cmd(text: String, html: Option<String>) -> EditCmd {
-    match html {
+/// The paste command for the clipboard: its text and, when present, its
+/// HTML (it comes in as Markdown when it has structure). All pastes read
+/// the clipboard here, also a key paste that egui read already (`egui`):
+/// on Wayland, egui's text can differ from the text of the clipboard
+/// that mdpad writes. `source` names the key or menu for the trace.
+pub fn paste_cmd(source: &str, egui: Option<String>) -> Option<EditCmd> {
+    let own = sysclip::text();
+    let html = sysclip::html();
+    sysclip::trace(|| {
+        format!(
+            "paste from {source}: text {}, egui text {}, html {}, html as Markdown: {}",
+            sysclip::preview(own.as_deref()),
+            sysclip::preview(egui.as_deref()),
+            sysclip::preview(html.as_deref()),
+            html.as_deref()
+                .and_then(mdcore::md::html::html_to_markdown)
+                .as_deref()
+                .map_or("none".into(), |m| sysclip::preview(Some(m))),
+        )
+    });
+    let text = own.or(egui)?;
+    Some(match html {
         Some(html) => EditCmd::PasteHtml { text, html },
         None => EditCmd::Paste(text),
-    }
+    })
 }
 
 /// Word bounds around `offset` inside its line (double-click).
@@ -176,19 +194,30 @@ pub fn show(
                     pressed: true,
                     modifiers,
                     ..
-                } if is_paste_key(key, modifiers) => {
-                    sysclip::text().map(|t| paste_cmd(t, sysclip::html()))
-                }
+                } if is_paste_key(key, modifiers) => paste_cmd("Shift+Insert", None),
                 Event::Key {
                     key,
                     pressed: true,
                     modifiers,
                     ..
-                } => key_cmd(key, modifiers),
+                } => {
+                    if matches!(key, Key::C | Key::V | Key::X | Key::Insert | Key::Delete)
+                        && (modifiers.ctrl || modifiers.shift)
+                    {
+                        sysclip::trace(|| format!("key {key:?} {modifiers:?}"));
+                    }
+                    key_cmd(key, modifiers)
+                }
                 Event::Text(t) if !t.chars().any(char::is_control) => Some(EditCmd::Insert(t)),
-                Event::Paste(t) => Some(paste_cmd(t, sysclip::html())),
-                Event::Copy => Some(EditCmd::Copy),
-                Event::Cut => Some(EditCmd::Cut),
+                Event::Paste(t) => paste_cmd("egui paste key", Some(t)),
+                Event::Copy => {
+                    sysclip::trace(|| "egui copy key".into());
+                    Some(EditCmd::Copy)
+                }
+                Event::Cut => {
+                    sysclip::trace(|| "egui cut key".into());
+                    Some(EditCmd::Cut)
+                }
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
                     state.preedit = (!text.is_empty()).then_some(text);
                     None

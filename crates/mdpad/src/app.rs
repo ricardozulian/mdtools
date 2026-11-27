@@ -369,9 +369,12 @@ impl MdPad {
                     self.say("Code block copied");
                 }
             }
-            Cmd::Paste | Cmd::PastePlain => match sysclip::text() {
-                Some(t) if cmd == Cmd::PastePlain => self.exec(ctx, EditCmd::PastePlain(t)),
-                Some(t) => self.exec(ctx, widget::paste_cmd(t, sysclip::html())),
+            Cmd::Paste => match widget::paste_cmd("menu", None) {
+                Some(c) => self.exec(ctx, c),
+                None => self.say("Clipboard is empty or unavailable"),
+            },
+            Cmd::PastePlain => match sysclip::text() {
+                Some(t) => self.exec(ctx, EditCmd::PastePlain(t)),
                 None => self.say("Clipboard is empty or unavailable"),
             },
             Cmd::SelectAll => self.exec(ctx, EditCmd::SelectAll),
