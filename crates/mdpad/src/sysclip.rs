@@ -65,6 +65,21 @@ pub fn clipboard_keys(events: &mut Vec<egui::Event>) {
 pub struct Writer {
     #[cfg(not(test))]
     native: Option<arboard::Clipboard>,
+    /// The last copy that reached the clipboard, for [`Drop`].
+    #[cfg(not(test))]
+    last: Option<Clip>,
+}
+
+/// At exit, the last copy stays on the clipboard: on Linux a keeper
+/// process serves it (see `mdcore::clipkeep`).
+impl Drop for Writer {
+    fn drop(&mut self) {
+        #[cfg(not(test))]
+        if let Some(clip) = self.last.take() {
+            let done = mdcore::clipkeep::hand_over(&clip.plain, clip.html.as_deref());
+            trace(|| done);
+        }
+    }
 }
 
 impl Writer {
@@ -83,6 +98,9 @@ impl Writer {
                 (Some(c), None) => c.set_text(clip.plain.as_str()).is_ok(),
                 (None, _) => false,
             };
+            if ok {
+                self.last = Some(clip.clone());
+            }
             trace(|| {
                 format!(
                     "copy ok={ok} plain {} html {}",

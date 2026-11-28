@@ -20,6 +20,11 @@ mod widget;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
+    // the keeper process of the last copy (see mdcore::clipkeep)
+    if mdcore::clipkeep::requested() {
+        mdcore::clipkeep::serve();
+        return Ok(());
+    }
     let path = std::env::args_os().nth(1).map(PathBuf::from);
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

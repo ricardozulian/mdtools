@@ -16,7 +16,7 @@ glow = ["eframe/glow"]
 wgpu = ["eframe/wgpu"]
 
 [dependencies]
-mdcore = { path = "../mdcore" }
+mdcore = { path = "../mdcore", features = ["clipkeep"] }
 eframe = { version = "=0.37.0", default-features = false, features = ["x11", "wayland", "persistence", "default_fonts"] }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 arboard = { workspace = true, features = ["windows-sys", "core-graphics"] }
@@ -34,6 +34,6 @@ egui = { version = "=0.37.0", default-features = false, features = ["monochrome_
 winresource = "0.1.34"
 
 [dev-dependencies]
-mdcore = { path = "../mdcore", features = ["testkit"] }
+mdcore = { path = "../mdcore", features = ["clipkeep", "testkit"] }
 # UI tests: the real window, run without a screen (src/ui_tests.rs)
 egui_kittest = { version = "=0.37.0", features = ["eframe"] }

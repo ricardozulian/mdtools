@@ -10,9 +10,15 @@ publish = false
 # Exposes mdcore::testkit so front ends can run the editing suite against
 # their own geometry.
 testkit = []
+# mdcore::clipkeep: keeps the last copy on the clipboard after exit (Linux)
+clipkeep = ["dep:arboard", "dep:libc"]
 
 [dependencies]
 # "html": renders a copied selection for rich-text clipboard targets
 pulldown-cmark = { workspace = true, features = ["html"] }
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { workspace = true, features = ["wayland-data-control"], optional = true }
+libc = { version = "0.2.186", optional = true }

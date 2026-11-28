@@ -5,6 +5,9 @@
 //! derives its own screen coordinates from them.
 #![warn(missing_docs)]
 
+/// Keeps the last copy on the clipboard after exit (Linux).
+#[cfg(feature = "clipkeep")]
+pub mod clipkeep;
 /// The document text buffer and its line index.
 pub mod buffer;
 /// The editing engine: commands, rules, copy semantics, find/replace.

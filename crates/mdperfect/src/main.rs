@@ -88,6 +88,11 @@ impl Drop for TerminalGuard {
 }
 
 fn main() -> io::Result<()> {
+    // the keeper process of the last copy (see mdcore::clipkeep)
+    if mdcore::clipkeep::requested() {
+        mdcore::clipkeep::serve();
+        return Ok(());
+    }
     let path = std::env::args_os().nth(1).map(PathBuf::from);
     let mut app = match App::new(path) {
         Ok(a) => a,

@@ -39,6 +39,8 @@ enum Backend {
 /// System clipboard adapter with an OSC 52 fallback for remote sessions.
 pub struct Clipboard {
     backend: Backend,
+    /// The last copy that reached the native clipboard, for [`Drop`].
+    last: Option<Clip>,
 }
 
 impl Clipboard {
@@ -61,7 +63,10 @@ impl Clipboard {
                 }
             }
         };
-        Clipboard { backend }
+        Clipboard {
+            backend,
+            last: None,
+        }
     }
 
     /// Reads text from the native clipboard, if supported by the backend.
@@ -96,6 +101,9 @@ impl Clipboard {
     /// Returns a human-readable error on failure.
     pub fn set(&mut self, clip: &Clip) -> Result<(), String> {
         let result = self.put(clip);
+        if result.is_ok() && matches!(self.backend, Backend::Arboard(_)) {
+            self.last = Some(clip.clone());
+        }
         trace(|| {
             format!(
                 "copy {result:?}: text {}, HTML {}",
@@ -120,6 +128,18 @@ impl Clipboard {
                     .map_err(|e| e.to_string())?;
                 out.flush().map_err(|e| e.to_string())
             }
+        }
+    }
+}
+
+/// At exit, the last copy stays on the clipboard: on Linux a keeper
+/// process serves it (see `mdcore::clipkeep`). Tests skip this.
+impl Drop for Clipboard {
+    fn drop(&mut self) {
+        #[cfg(not(test))]
+        if let Some(clip) = self.last.take() {
+            let done = mdcore::clipkeep::hand_over(&clip.plain, clip.html.as_deref());
+            trace(|| done);
         }
     }
 }
