@@ -31,3 +31,5 @@ panic = "abort"
 # glutin 0.32.3 with a WGL pixel-format fix (see third_party/glutin/PATCHED.md)
 [patch.crates-io]
 glutin = { path = "third_party/glutin" }
+# the tty read loop ended never when the terminal closed (see PATCHED.md)
+crossterm = { path = "third_party/crossterm" }
