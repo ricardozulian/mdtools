@@ -41,6 +41,9 @@ pub struct Clipboard {
     backend: Backend,
     /// The last copy that reached the native clipboard, for [`Drop`].
     last: Option<Clip>,
+    /// Keep the last copy on the clipboard after exit (the setting
+    /// `keep_clipboard`).
+    pub keep: bool,
 }
 
 impl Clipboard {
@@ -66,6 +69,7 @@ impl Clipboard {
         Clipboard {
             backend,
             last: None,
+            keep: true,
         }
     }
 
@@ -137,7 +141,7 @@ impl Clipboard {
 impl Drop for Clipboard {
     fn drop(&mut self) {
         #[cfg(not(test))]
-        if let Some(clip) = self.last.take() {
+        if let Some(clip) = self.last.take().filter(|_| self.keep) {
             let done = mdcore::clipkeep::hand_over(&clip.plain, clip.html.as_deref());
             trace(|| done);
         }

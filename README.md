@@ -139,6 +139,19 @@ text comes in. A paste into a code block is always plain text.
   (`Alt+E`, `P`) to get the Markdown, or remove `Ctrl+V` from the
   terminal's key bindings.
 
+**After the editor closes, the last copy stays on the clipboard.** Windows
+and macOS do this themselves. On Linux (Wayland and X11) the program that
+copied must serve the copy, so at exit the editor starts a small process
+that holds it, as `wl-copy` does. It shows as `mdperfect --keep-clipboard`
+or `mdpad --keep-clipboard`, uses about 3 MB, and ends when another program
+copies something or when you log out. It writes no files.
+
+- To turn it off, use Edit → **Keep Copy After Exit** (Linux only). In
+  mdperfect, the setting is also `keep_clipboard = false` in
+  `~/.config/mdperfect/config.toml`.
+- With a clipboard manager that keeps copies (for example
+  `wl-clip-persist`), you can turn it off.
+
 ## Everything else
 
 - **CommonMark + GFM**: tables, strikethrough, task lists. Headings get

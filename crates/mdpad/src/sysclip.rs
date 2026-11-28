@@ -61,13 +61,15 @@ pub fn clipboard_keys(events: &mut Vec<egui::Event>) {
 
 /// Writes copies to the clipboard. The native clipboard object stays open:
 /// on X11 the copied data goes away with the last clipboard object.
-#[derive(Default)]
 pub struct Writer {
     #[cfg(not(test))]
     native: Option<arboard::Clipboard>,
     /// The last copy that reached the clipboard, for [`Drop`].
     #[cfg(not(test))]
     last: Option<Clip>,
+    /// Keep the last copy on the clipboard after exit (the setting
+    /// `keep_clipboard`, Linux).
+    pub keep: bool,
 }
 
 /// At exit, the last copy stays on the clipboard: on Linux a keeper
@@ -75,7 +77,7 @@ pub struct Writer {
 impl Drop for Writer {
     fn drop(&mut self) {
         #[cfg(not(test))]
-        if let Some(clip) = self.last.take() {
+        if let Some(clip) = self.last.take().filter(|_| self.keep) {
             let done = mdcore::clipkeep::hand_over(&clip.plain, clip.html.as_deref());
             trace(|| done);
         }
@@ -83,6 +85,17 @@ impl Drop for Writer {
 }
 
 impl Writer {
+    /// A writer; `keep` is the setting `keep_clipboard`.
+    pub fn new(keep: bool) -> Self {
+        Writer {
+            #[cfg(not(test))]
+            native: None,
+            #[cfg(not(test))]
+            last: None,
+            keep,
+        }
+    }
+
     /// Puts a copy on the clipboard: plain text for terminals and plain
     /// editors, plus HTML for rich-text apps. False when it failed.
     pub fn put(&mut self, clip: &Clip) -> bool {

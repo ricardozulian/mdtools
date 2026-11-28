@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     /// Persisted theme name, or `None` to use the default DOS theme.
     pub theme: Option<String>,
+    /// Linux: keep the last copy on the clipboard after exit (a keeper
+    /// process serves it until another program copies). `None` = on.
+    pub keep_clipboard: Option<bool>,
 }
 
 fn config_path() -> Option<PathBuf> {

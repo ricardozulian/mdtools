@@ -114,6 +114,7 @@ impl App {
             orphans,
             started: Instant::now(),
         };
+        app.clipboard.keep = cfg.keep_clipboard.unwrap_or(true);
         app.offer_next_orphan();
         Ok(app)
     }
@@ -532,6 +533,7 @@ impl App {
                 let ctx = MenuCtx {
                     theme_name: self.theme.name,
                     line_ending: self.line_ending_label(),
+                    keep_clipboard: self.clipboard.keep,
                 };
                 match menu::dropdown_hit(&ms, &ctx, x, y) {
                     DropdownHit::Item(i) => {
@@ -935,8 +937,24 @@ impl App {
                 };
                 config::save(&Config {
                     theme: Some(self.theme.name.to_string()),
+                    ..config::load()
                 });
                 self.set_status(format!("Theme: {}", self.theme.name));
+            }
+            Command::KeepClipboardToggle => {
+                let keep = !self.clipboard.keep;
+                self.clipboard.keep = keep;
+                // tests never touch the user's settings
+                if !cfg!(test) {
+                    config::save(&Config {
+                        keep_clipboard: Some(keep),
+                        ..config::load()
+                    });
+                }
+                self.set_status(format!(
+                    "Keep Copy After Exit: {}",
+                    if keep { "On" } else { "Off" }
+                ));
             }
             Command::About => self.focus = Focus::Dialog(Dialog::About),
             Command::Bold => self.inline(Inline::Bold),
@@ -1206,6 +1224,7 @@ impl App {
 
         // hardware cursor: editor caret, dialog field caret, or hidden
         let line_ending = self.line_ending_label();
+        let keep_clipboard = self.clipboard.keep;
         match &mut self.focus {
             Focus::Editor => screen.set_cursor(caret),
             Focus::Menu(ms) if !overlay_too_small => {
@@ -1213,6 +1232,7 @@ impl App {
                 let ctx = MenuCtx {
                     theme_name: theme.name,
                     line_ending,
+                    keep_clipboard,
                 };
                 menu::draw_dropdown(screen, theme, ms, &ctx);
                 screen.set_cursor(None);
@@ -2021,6 +2041,17 @@ mod tests {
         a.ed.cursor = 5;
         a.execute(Command::Bold);
         assert_eq!(a.ed.buffer.text(), src, "table cells stay untouched");
+    }
+
+    #[test]
+    fn keep_copy_after_exit_toggles() {
+        let mut a = app_with("text");
+        assert!(a.clipboard.keep, "on by default");
+        a.execute(Command::KeepClipboardToggle);
+        assert!(!a.clipboard.keep);
+        assert_eq!(a.status_msg.as_deref(), Some("Keep Copy After Exit: Off"));
+        a.execute(Command::KeepClipboardToggle);
+        assert!(a.clipboard.keep);
     }
 
     fn snapshot() -> Snapshot {

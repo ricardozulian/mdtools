@@ -42,6 +42,7 @@ enum Cmd {
     PastePlain,
     SelectAll,
     Theme,
+    KeepClipboard,
     ToggleView,
     ZoomIn,
     ZoomOut,
@@ -195,7 +196,7 @@ impl MdPad {
             boxes: BoxPalette::default(),
             recovery: Recovery::new(recovery_dir()),
             orphans: Vec::new(),
-            clipboard: sysclip::Writer::default(),
+            clipboard: sysclip::Writer::new(get("keep_clipboard") != "false"),
         };
         app.orphans = app.recovery.find_orphans();
         if let Ok(size) = get("font_size").parse::<f32>() {
@@ -382,6 +383,7 @@ impl MdPad {
                 self.theme = if self.theme.dark { &LIGHT } else { &DARK };
                 ctx.set_visuals(self.theme.visuals());
             }
+            Cmd::KeepClipboard => self.clipboard.keep = !self.clipboard.keep,
             Cmd::ToggleView => self.exec(ctx, EditCmd::ToggleView),
             Cmd::ZoomIn => self.font_size = (self.font_size + 1.0).min(32.0),
             Cmd::ZoomOut => self.font_size = (self.font_size - 1.0).max(9.0),
@@ -464,6 +466,12 @@ impl MdPad {
                 self.item(ui, "Copy Code Block", Cmd::CopyBlock);
                 self.item(ui, "Paste", Cmd::Paste);
                 self.item(ui, "Paste as Plain Text", Cmd::PastePlain);
+                // Windows and macOS keep the copy themselves
+                if cfg!(target_os = "linux") {
+                    let on = if self.clipboard.keep { "On" } else { "Off" };
+                    let label = format!("Keep Copy After Exit: {on}");
+                    self.item(ui, &label, Cmd::KeepClipboard);
+                }
                 ui.separator();
                 self.item(ui, "Select All", Cmd::SelectAll);
                 ui.separator();
@@ -838,6 +846,7 @@ impl eframe::App for MdPad {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string("theme", self.theme.name.to_string());
         storage.set_string("font_size", self.font_size.to_string());
+        storage.set_string("keep_clipboard", self.clipboard.keep.to_string());
         let recent: Vec<String> = self
             .recent
             .iter()

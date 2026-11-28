@@ -42,6 +42,9 @@ pub enum Command {
     ToggleView,
     /// Switch between the bundled themes.
     ThemeToggle,
+    /// Linux: keep the last copy on the clipboard after exit, or not.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    KeepClipboardToggle,
     /// Show release and application information.
     About,
     /// Toggle inline formatting around the selection/caret.
@@ -193,6 +196,14 @@ pub const MENUS: &[MenuDef] = &[
                 hotkey: 'a',
                 shortcut: "",
                 cmd: Command::PastePlain,
+            },
+            // Windows and macOS keep the copy themselves
+            #[cfg(target_os = "linux")]
+            MenuItem::Item {
+                label: "Keep Copy After Exit",
+                hotkey: 'k',
+                shortcut: "",
+                cmd: Command::KeepClipboardToggle,
             },
             MenuItem::Sep,
             MenuItem::Item {
@@ -404,6 +415,8 @@ pub struct MenuCtx<'a> {
     pub theme_name: &'a str,
     /// Current line-ending mode interpolated into the File menu.
     pub line_ending: &'a str,
+    /// The `keep_clipboard` setting, shown in the Edit menu (Linux).
+    pub keep_clipboard: bool,
 }
 
 /// Hit-test a click against the open dropdown of `state`.
@@ -438,6 +451,10 @@ fn item_label(it: &MenuItem, ctx: &MenuCtx) -> Option<(String, char, &'static st
         } => {
             let text = match cmd {
                 Command::ThemeToggle => format!("Theme: {}", ctx.theme_name),
+                Command::KeepClipboardToggle => format!(
+                    "Keep Copy After Exit: {}",
+                    if ctx.keep_clipboard { "On" } else { "Off" }
+                ),
                 Command::LineEndings => format!("Line Endings: {}", ctx.line_ending),
                 _ => (*label).to_string(),
             };
