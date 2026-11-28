@@ -166,10 +166,131 @@ pub const TERMINAL_NATIVE: Theme = Theme {
     },
 };
 
-/// Resolves a persisted theme name, defaulting to [`DOS_BLUE`].
+/// Resolves a persisted theme name, defaulting to [`dos_blue`].
 pub fn by_name(name: &str) -> &'static Theme {
     match name {
         "Terminal" => &TERMINAL_NATIVE,
-        _ => &DOS_BLUE,
+        _ => dos_blue(),
+    }
+}
+
+/// [`DOS_BLUE`] with fixed colors. The 16 named colors come from the
+/// terminal's palette, and a terminal theme can change them: on a light
+/// theme "grey" is often a dark color, and the text became dark on blue.
+/// True-color terminals get the VGA colors as RGB; the others get the
+/// nearest colors of the 256-color cube, which themes leave unchanged.
+pub fn dos_blue() -> &'static Theme {
+    static FIXED: std::sync::OnceLock<Theme> = std::sync::OnceLock::new();
+    FIXED.get_or_init(|| {
+        let truecolor = cfg!(windows)
+            || std::env::var("COLORTERM").is_ok_and(|v| v == "truecolor" || v == "24bit");
+        fixed(&DOS_BLUE, truecolor)
+    })
+}
+
+fn fixed(t: &Theme, truecolor: bool) -> Theme {
+    let s = |s: Style| Style {
+        fg: fixed_color(s.fg, truecolor),
+        bg: fixed_color(s.bg, truecolor),
+        attrs: s.attrs,
+    };
+    let m = &t.md;
+    Theme {
+        name: t.name,
+        text: s(t.text),
+        selection: s(t.selection),
+        menubar: s(t.menubar),
+        menubar_hotkey: s(t.menubar_hotkey),
+        menu_sel: s(t.menu_sel),
+        menu_sel_hotkey: s(t.menu_sel_hotkey),
+        status: s(t.status),
+        status_key: s(t.status_key),
+        dialog: s(t.dialog),
+        dialog_border: s(t.dialog_border),
+        dialog_button: s(t.dialog_button),
+        dialog_button_focus: s(t.dialog_button_focus),
+        input: s(t.input),
+        shadow: s(t.shadow),
+        md: MdStyles {
+            heading1: s(m.heading1),
+            heading2: s(m.heading2),
+            heading3: s(m.heading3),
+            bold: s(m.bold),
+            italic: s(m.italic),
+            strike: s(m.strike),
+            code: s(m.code),
+            code_block: s(m.code_block),
+            link: s(m.link),
+            marker: s(m.marker),
+            quote: s(m.quote),
+            table: s(m.table),
+            rule: s(m.rule),
+            html: s(m.html),
+            meta: s(m.meta),
+            yaml_key: s(m.yaml_key),
+            yaml_comment: s(m.yaml_comment),
+        },
+    }
+}
+
+/// A named color as its VGA value: RGB, or the 256-color cube index.
+fn fixed_color(c: Color, truecolor: bool) -> Color {
+    // VGA levels: 0, 85, 170, 255 (cube levels 0, 1, 3, 5)
+    let (r, g, b) = match c {
+        Color::Black => (0, 0, 0),
+        Color::DarkBlue => (0, 0, 170),
+        Color::DarkGreen => (0, 170, 0),
+        Color::DarkCyan => (0, 170, 170),
+        Color::DarkRed => (170, 0, 0),
+        Color::DarkMagenta => (170, 0, 170),
+        Color::DarkYellow => (170, 85, 0),
+        Color::Grey => (170, 170, 170),
+        Color::DarkGrey => (85, 85, 85),
+        Color::Blue => (85, 85, 255),
+        Color::Green => (85, 255, 85),
+        Color::Cyan => (85, 255, 255),
+        Color::Red => (255, 85, 85),
+        Color::Magenta => (255, 85, 255),
+        Color::Yellow => (255, 255, 85),
+        Color::White => (255, 255, 255),
+        Color::Rgb { r, g, b } => (r, g, b),
+        other => return other,
+    };
+    if truecolor {
+        return Color::Rgb { r, g, b };
+    }
+    // nearest level of the cube: 0, 95, 135, 175, 215, 255
+    let level = |v: u8| -> u8 {
+        const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+        (0..6u8)
+            .min_by_key(|&i| (LEVELS[i as usize] as i16 - v as i16).abs())
+            .unwrap_or(0)
+    };
+    Color::AnsiValue(16 + 36 * level(r) + 6 * level(g) + level(b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dos_blue_uses_no_palette_color() {
+        for truecolor in [true, false] {
+            let t = fixed(&DOS_BLUE, truecolor);
+            for st in [t.text, t.menubar, t.status, t.md.italic, t.md.table] {
+                for c in [st.fg, st.bg] {
+                    let ok = if truecolor {
+                        matches!(c, Color::Rgb { .. })
+                    } else {
+                        matches!(c, Color::AnsiValue(16..=231))
+                    };
+                    assert!(ok, "{c:?} (truecolor {truecolor})");
+                }
+            }
+        }
+        // grey text on dark blue, in the cube
+        let t = fixed(&DOS_BLUE, false);
+        assert_eq!(t.text.fg, Color::AnsiValue(145));
+        assert_eq!(t.text.bg, Color::AnsiValue(19));
     }
 }

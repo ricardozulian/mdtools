@@ -931,7 +931,7 @@ impl App {
                 self.theme = if self.theme.name == DOS_BLUE.name {
                     &TERMINAL_NATIVE
                 } else {
-                    &DOS_BLUE
+                    theme::dos_blue()
                 };
                 config::save(&Config {
                     theme: Some(self.theme.name.to_string()),
