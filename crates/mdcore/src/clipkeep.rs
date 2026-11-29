@@ -147,10 +147,7 @@ mod tests {
             decode(&m),
             Some(("a\nb é".to_string(), Some("<p>a</p>".to_string())))
         );
-        assert_eq!(
-            decode(&encode("x", None)),
-            Some(("x".to_string(), None))
-        );
+        assert_eq!(decode(&encode("x", None)), Some(("x".to_string(), None)));
         assert_eq!(decode(b"5 0\nabc"), None);
         assert_eq!(decode(b"junk"), None);
     }

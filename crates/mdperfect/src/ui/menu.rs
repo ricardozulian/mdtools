@@ -73,7 +73,7 @@ pub enum Command {
     TreeTemplate,
     /// Convert selected indented lines to a box-drawing tree.
     SelectionToTree,
-    /// Toggle LF and CRLF output for the next save.
+    /// The next line-end type (LF, CRLF, CR) for the next save.
     LineEndings,
 }
 

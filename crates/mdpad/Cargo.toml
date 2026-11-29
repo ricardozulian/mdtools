@@ -26,9 +26,17 @@ memmap2 = "0.9.12"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # egui's emoji fonts (about 0.7 MB): Linux has no common system font with
-# the toolbar icons; Windows and macOS take them from a system font
+# the toolbar icons, and egui cannot draw Apple Color Emoji (color bitmaps).
+# Windows takes them from Segoe UI Symbol.
 egui = { version = "=0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# the app menu's Quit goes through the save question (src/macos.rs)
+objc2 = "0.6.4"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSMenu", "NSMenuItem"] }
 
 [build-dependencies]
 winresource = "0.1.34"

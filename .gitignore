@@ -60,6 +60,8 @@ $RECYCLE.BIN/
 
 # Local revision inputs
 /user_inputs/
+# Mac setup helpers (local only)
+/machelp/
 
 # Rust profiling / coverage outputs
 *.profraw

@@ -406,9 +406,8 @@ impl App {
     /// A terminal paste carries text only. When it is the text on the
     /// local clipboard, that clipboard's HTML is used too.
     fn terminal_paste(&mut self, text: String) {
-        let same = |a: &str, b: &str| a.replace("\r\n", "\n") == b.replace("\r\n", "\n");
         let html = match self.clipboard.get() {
-            Some(clip) if same(&clip, &text) => self.clipboard.get_html(),
+            Some(clip) if same_lines(&clip, &text) => self.clipboard.get_html(),
             _ => None,
         };
         let cmd = match html {
@@ -741,7 +740,7 @@ impl App {
                 match button {
                     0 => {
                         let view = self.ed.view;
-                        self.ed = Editor::from_recovered(&snap.text, snap.path.clone(), snap.crlf);
+                        self.ed = Editor::from_recovered(&snap.text, snap.path.clone(), snap.eol);
                         if !self.ed.is_yaml() {
                             self.ed.view = view;
                         }
@@ -1202,6 +1201,7 @@ impl App {
             (Focus::Menu(_), false) => Some(menu_hint),
             _ => self.status_msg.as_deref(),
         };
+        let eol_status = self.ed.eol_status();
         chrome::draw_status(
             screen,
             self.theme,
@@ -1218,7 +1218,7 @@ impl App {
                         ViewMode::Formatted => "FORMATTED",
                     }
                 },
-                eol_label: self.line_ending_label(),
+                eol_label: &eol_status,
             },
         );
 
@@ -1380,6 +1380,13 @@ fn hl_style(theme: &Theme, hl: Hl) -> Style {
         Hl::YamlKey => theme.md.yaml_key,
         Hl::YamlComment => theme.md.yaml_comment,
     }
+}
+
+/// True when two texts differ only in their line ends: a terminal paste
+/// can carry "\n", "\r\n" or "\r" (Terminal.app) for the clipboard's "\n".
+fn same_lines(a: &str, b: &str) -> bool {
+    let lines = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n");
+    lines(a) == lines(b)
 }
 
 #[cfg(test)]
@@ -1680,6 +1687,16 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_paste_matches_the_clipboard_with_any_line_ends() {
+        // Terminal.app sends "\r", Windows terminals "\r\n"
+        assert!(same_lines("a\nb\n", "a\rb\r"));
+        assert!(same_lines("a\nb", "a\r\nb"));
+        assert!(same_lines("a\r\nb", "a\rb"));
+        assert!(!same_lines("a\nb", "a b"));
+        assert!(!same_lines("a\n\nb", "a\nb"));
+    }
+
+    #[test]
     fn formatted_copy_includes_bullet_as_seen() {
         let src = "- item one\n- item two\n";
         let mut a = fmt_app(src);
@@ -1956,18 +1973,20 @@ mod tests {
     }
 
     #[test]
-    fn line_endings_toggle_applies_on_save() {
+    fn line_endings_rotate_and_apply_on_save() {
+        use mdcore::editor::Eol;
         let mut a = app_with("a\nb\n");
-        let initial = a.line_ending_label();
-        a.execute(Command::LineEndings);
-        assert_ne!(a.line_ending_label(), initial);
-        assert!(a.ed.modified);
+        a.ed.eol = Eol::Lf;
         let dir = std::env::temp_dir().join("mdperfect_eol_test.md");
         a.ed.path = Some(dir.clone());
-        a.save();
-        let saved = std::fs::read(&dir).unwrap();
-        let has_crlf = saved.windows(2).any(|w| w == b"\r\n");
-        assert_eq!(has_crlf, a.line_ending_label() == "CRLF");
+        for (label, bytes) in [("CRLF", "a\r\nb\r\n"), ("CR", "a\rb\r"), ("LF", "a\nb\n")] {
+            a.execute(Command::LineEndings);
+            assert_eq!(a.line_ending_label(), label);
+            assert!(a.ed.modified);
+            assert!(a.status_msg.as_deref().is_some_and(|m| m.contains(label)));
+            a.save();
+            assert_eq!(std::fs::read_to_string(&dir).unwrap(), bytes);
+        }
         let _ = std::fs::remove_file(dir);
     }
 
@@ -2058,7 +2077,7 @@ mod tests {
         Snapshot {
             id: "1-1".into(),
             path: Some(PathBuf::from("notes.md")),
-            crlf: true,
+            eol: mdcore::editor::Eol::Crlf,
             saved_at: 0,
             text: "recovered text\n".into(),
         }
@@ -2071,7 +2090,7 @@ mod tests {
         a.handle(Action::Insert('r'));
         assert_eq!(a.ed.buffer.text(), "recovered text\n");
         assert_eq!(a.ed.path.as_deref(), Some(std::path::Path::new("notes.md")));
-        assert!(a.ed.crlf);
+        assert_eq!(a.ed.eol, mdcore::editor::Eol::Crlf);
         assert!(a.ed.modified, "restored work is unsaved until saved");
         assert!(matches!(a.focus, Focus::Editor));
     }

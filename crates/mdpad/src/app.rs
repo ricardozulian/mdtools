@@ -594,12 +594,14 @@ impl MdPad {
                     (false, ViewMode::Markup) => "MARKUP",
                     (false, ViewMode::Formatted) => "FORMATTED",
                 };
-                let eol = self.ed.line_ending_label();
+                let eol = self.ed.eol_status();
+                let tip = format!(
+                    "Line endings of the file: {}. Of the next save: {}.\nClick for the next type (LF, CRLF, CR).",
+                    self.ed.file_eol_label(),
+                    self.ed.line_ending_label()
+                );
                 let ctx = ui.ctx().clone();
-                if ui
-                    .small_button(eol)
-                    .on_hover_text("Switch line endings (applied on save)")
-                    .clicked()
+                if ui.small_button(eol).on_hover_text(tip).clicked()
                 {
                     self.command(&ctx, Cmd::LineEndings);
                 }
@@ -699,7 +701,7 @@ impl MdPad {
         match choice {
             Some(true) => {
                 let view = self.ed.view;
-                self.ed = Editor::from_recovered(&snap.text, snap.path.clone(), snap.crlf);
+                self.ed = Editor::from_recovered(&snap.text, snap.path.clone(), snap.eol);
                 if !self.ed.is_yaml() {
                     self.ed.view = view;
                 }

@@ -198,7 +198,7 @@ pub enum EditCmd {
     },
     /// Switch between the markup and formatted views.
     ToggleView,
-    /// Switch between LF and CRLF line endings (applied on save).
+    /// Go to the next line-end type: LF, CRLF, CR (applied on save).
     ToggleLineEndings,
 }
 
@@ -227,8 +227,8 @@ pub enum Notice {
     Replaced(usize),
     /// The formatted view is not available for YAML files.
     YamlMarkupOnly,
-    /// Line endings switched; `true` = CRLF.
-    LineEndings(bool),
+    /// Line endings changed to this type.
+    LineEndings(Eol),
     /// Copy Code Block with the caret outside a code block.
     NotInCodeBlock,
 }
@@ -253,14 +253,9 @@ impl Notice {
             Notice::Replaced(n) => format!("Replaced {n} occurrence(s)"),
             Notice::YamlMarkupOnly => "YAML files edit as markup only (no formatted view)".into(),
             Notice::NotInCodeBlock => "Put the caret in a code block first".into(),
-            Notice::LineEndings(crlf) => format!(
-                "Line endings: {} — applied on save",
-                if *crlf {
-                    "CRLF (Windows)"
-                } else {
-                    "LF (Unix/macOS)"
-                }
-            ),
+            Notice::LineEndings(eol) => {
+                format!("Line endings: {} — applied on save", eol.name())
+            }
         }
     }
 }
@@ -294,8 +289,10 @@ pub struct Editor {
     pub modified: bool,
     /// Current document path, or `None` for an untitled document.
     pub path: Option<PathBuf>,
-    /// Save with CRLF line endings.
-    pub crlf: bool,
+    /// The line ends of the next save.
+    pub eol: Eol,
+    /// The line ends of the file on disk, at the last open or save.
+    pub file_eol: FileEol,
     /// Active view.
     pub view: ViewMode,
     /// Most recent search query and case-sensitivity setting.
@@ -333,7 +330,8 @@ impl Editor {
             goal_x: None,
             modified: false,
             path: None,
-            crlf: cfg!(windows),
+            eol: Eol::native(),
+            file_eol: FileEol::None,
             view: ViewMode::Markup,
             last_search: None,
             last_replace: String::new(),
@@ -346,10 +344,10 @@ impl Editor {
 
     /// A document restored from a crash snapshot: it keeps its original
     /// path and line endings and starts as modified (not yet saved).
-    pub fn from_recovered(text: &str, path: Option<PathBuf>, crlf: bool) -> Self {
+    pub fn from_recovered(text: &str, path: Option<PathBuf>, eol: Eol) -> Self {
         let mut ed = Self::from_text(text);
         ed.path = path;
-        ed.crlf = crlf;
+        ed.eol = eol;
         ed.modified = true;
         ed
     }
@@ -363,7 +361,7 @@ impl Editor {
         };
         match std::fs::read_to_string(&p) {
             Ok(raw) => {
-                ed.crlf = raw.contains("\r\n");
+                (ed.file_eol, ed.eol) = detect_eol(&raw);
                 ed.buffer = TextBuffer::from_string(normalize_newlines(&raw));
                 ed.path = Some(p);
                 Ok((ed, false))
@@ -379,22 +377,22 @@ impl Editor {
     /// Replaces the document with an empty untitled one (view mode and
     /// search memory are kept).
     pub fn new_doc(&mut self) {
-        self.reset_doc(TextBuffer::new(), None, cfg!(windows));
+        self.reset_doc(TextBuffer::new(), None, (FileEol::None, Eol::native()));
     }
 
     /// Loads `path`, replacing the document.
     pub fn load(&mut self, path: PathBuf) -> io::Result<()> {
         let raw = std::fs::read_to_string(&path)?;
-        let crlf = raw.contains("\r\n");
+        let eols = detect_eol(&raw);
         self.reset_doc(
             TextBuffer::from_string(normalize_newlines(&raw)),
             Some(path),
-            crlf,
+            eols,
         );
         Ok(())
     }
 
-    fn reset_doc(&mut self, buffer: TextBuffer, path: Option<PathBuf>, crlf: bool) {
+    fn reset_doc(&mut self, buffer: TextBuffer, path: Option<PathBuf>, eols: (FileEol, Eol)) {
         self.buffer = buffer;
         self.history = History::new();
         self.cursor = 0;
@@ -402,7 +400,7 @@ impl Editor {
         self.goal_x = None;
         self.modified = false;
         self.path = path;
-        self.crlf = crlf;
+        (self.file_eol, self.eol) = eols;
         if self.is_yaml() {
             self.view = ViewMode::Markup;
         }
@@ -411,15 +409,22 @@ impl Editor {
     /// Writes the document to `path` with its line endings and adopts the
     /// path on success.
     pub fn save_to(&mut self, path: PathBuf) -> io::Result<()> {
-        let mut out = self.buffer.text().to_string();
-        if self.crlf {
-            out = out.replace('\n', "\r\n");
-        }
+        let text = self.buffer.text();
+        let lines = text.contains('\n');
+        let out = match self.eol {
+            Eol::Lf => text.to_string(),
+            eol => text.replace('\n', eol.chars()),
+        };
         // Writes directly to the destination. A failed write can leave a
         // truncated file; README.md documents this limitation.
         std::fs::write(&path, out)?;
         self.path = Some(path);
         self.modified = false;
+        self.file_eol = if lines {
+            FileEol::One(self.eol)
+        } else {
+            FileEol::None
+        };
         Ok(())
     }
 
@@ -432,9 +437,29 @@ impl Editor {
             .unwrap_or_else(|| "Untitled".to_string())
     }
 
-    /// "CRLF" or "LF".
+    /// "LF", "CRLF" or "CR": the line ends of the next save.
     pub fn line_ending_label(&self) -> &'static str {
-        if self.crlf { "CRLF" } else { "LF" }
+        self.eol.label()
+    }
+
+    /// The line ends of the file on disk: "LF", "CRLF", "CR", "Mixed", or
+    /// "none" (no file, or no line end in it).
+    pub fn file_eol_label(&self) -> &'static str {
+        match self.file_eol {
+            FileEol::None => "none",
+            FileEol::One(eol) => eol.label(),
+            FileEol::Mixed => "Mixed",
+        }
+    }
+
+    /// The status-bar text: the save type, after the file's own type when
+    /// the two are different ("CRLF→LF", "Mixed→LF").
+    pub fn eol_status(&self) -> String {
+        match self.file_eol {
+            FileEol::One(eol) if eol != self.eol => format!("{}→{}", eol.label(), self.eol.label()),
+            FileEol::Mixed => format!("Mixed→{}", self.eol.label()),
+            _ => self.eol.label().to_string(),
+        }
     }
 
     /// True for `.yaml`/`.yml` files, which edit as markup only.
@@ -640,9 +665,9 @@ impl Editor {
                 }
             }
             EditCmd::ToggleLineEndings => {
-                self.crlf = !self.crlf;
+                self.eol = self.eol.next();
                 self.modified = true;
-                self.notice = Some(Notice::LineEndings(self.crlf));
+                self.notice = Some(Notice::LineEndings(self.eol));
             }
         }
         if let Some(c) = &clipboard {
@@ -843,6 +868,98 @@ impl Editor {
     }
 }
 
+/// A line-end type of a saved file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Eol {
+    /// "\n": Unix, Linux and macOS.
+    Lf,
+    /// "\r\n": Windows.
+    Crlf,
+    /// "\r": classic Mac OS (before Mac OS X).
+    Cr,
+}
+
+impl Eol {
+    /// The type for new documents on this system.
+    pub fn native() -> Self {
+        if cfg!(windows) { Eol::Crlf } else { Eol::Lf }
+    }
+
+    /// The next type of the File → Line Endings rotation: LF, CRLF, CR.
+    pub fn next(self) -> Self {
+        match self {
+            Eol::Lf => Eol::Crlf,
+            Eol::Crlf => Eol::Cr,
+            Eol::Cr => Eol::Lf,
+        }
+    }
+
+    /// The short name: "LF", "CRLF" or "CR".
+    pub fn label(self) -> &'static str {
+        match self {
+            Eol::Lf => "LF",
+            Eol::Crlf => "CRLF",
+            Eol::Cr => "CR",
+        }
+    }
+
+    /// The short name with its systems, for notices.
+    pub fn name(self) -> &'static str {
+        match self {
+            Eol::Lf => "LF (Unix, Linux, macOS)",
+            Eol::Crlf => "CRLF (Windows)",
+            Eol::Cr => "CR (classic Mac OS)",
+        }
+    }
+
+    /// The characters of one line end.
+    pub fn chars(self) -> &'static str {
+        match self {
+            Eol::Lf => "\n",
+            Eol::Crlf => "\r\n",
+            Eol::Cr => "\r",
+        }
+    }
+
+    /// The type with this short name (any case), as in recovery files.
+    pub fn from_label(label: &str) -> Option<Self> {
+        [Eol::Lf, Eol::Crlf, Eol::Cr]
+            .into_iter()
+            .find(|e| e.label().eq_ignore_ascii_case(label))
+    }
+}
+
+/// The line ends of a file on disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileEol {
+    /// No file, or a file without a line end.
+    None,
+    /// All line ends have this type.
+    One(Eol),
+    /// The file has more than one type.
+    Mixed,
+}
+
+/// The line ends of `raw`, and the type to save it with. A mixed file
+/// saves with the type of most of its lines (LF, then CRLF, on a tie). A
+/// file without a line end saves with the native type.
+pub fn detect_eol(raw: &str) -> (FileEol, Eol) {
+    let crlf = raw.matches("\r\n").count();
+    let counts = [
+        (Eol::Lf, raw.matches('\n').count() - crlf),
+        (Eol::Crlf, crlf),
+        (Eol::Cr, raw.matches('\r').count() - crlf),
+    ];
+    let used = counts.iter().filter(|(_, n)| *n > 0).count();
+    // max_by_key keeps the last maximum: reversed, that is the first one
+    let (most, _) = *counts.iter().rev().max_by_key(|(_, n)| *n).unwrap();
+    match used {
+        0 => (FileEol::None, Eol::native()),
+        1 => (FileEol::One(most), most),
+        _ => (FileEol::Mixed, most),
+    }
+}
+
 /// CRLF and lone CR become LF.
 pub fn normalize_newlines(text: &str) -> String {
     if text.contains('\r') {
@@ -857,4 +974,57 @@ pub fn is_yaml_path(path: Option<&Path>) -> bool {
     path.and_then(|p| p.extension())
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"))
+}
+
+#[cfg(test)]
+mod eol_tests {
+    use super::*;
+
+    #[test]
+    fn detect_eol_finds_each_type_and_mixed_files() {
+        assert_eq!(detect_eol("a\nb\n"), (FileEol::One(Eol::Lf), Eol::Lf));
+        assert_eq!(
+            detect_eol("a\r\nb\r\n"),
+            (FileEol::One(Eol::Crlf), Eol::Crlf)
+        );
+        assert_eq!(detect_eol("a\rb\r"), (FileEol::One(Eol::Cr), Eol::Cr));
+        assert_eq!(detect_eol("a\r\nb\r\nc\n"), (FileEol::Mixed, Eol::Crlf));
+        assert_eq!(
+            detect_eol("a\nb\r\n"),
+            (FileEol::Mixed, Eol::Lf),
+            "a tie gives LF"
+        );
+        assert_eq!(detect_eol("one line"), (FileEol::None, Eol::native()));
+    }
+
+    #[test]
+    fn line_endings_rotate_and_the_save_writes_each_type() {
+        let path = std::env::temp_dir().join(format!("mdcore_eol_{}.md", std::process::id()));
+        std::fs::write(&path, "a\r\nb\nc\r\n").unwrap();
+        let (mut ed, _) = Editor::open_or_new(Some(path.clone())).unwrap();
+        assert_eq!(ed.file_eol, FileEol::Mixed);
+        assert_eq!(ed.eol_status(), "Mixed→CRLF");
+        let mut geo = crate::geometry::cells::CellMarkup::default();
+        for (eol, bytes) in [
+            (Eol::Cr, "a\rb\rc\r"),
+            (Eol::Lf, "a\nb\nc\n"),
+            (Eol::Crlf, "a\r\nb\r\nc\r\n"),
+        ] {
+            let out = ed.exec(EditCmd::ToggleLineEndings, &mut geo);
+            assert_eq!(ed.eol, eol);
+            assert_eq!(out.notice, Some(Notice::LineEndings(eol)));
+            ed.save_to(path.clone()).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), bytes);
+            assert_eq!(ed.file_eol, FileEol::One(eol));
+            assert_eq!(ed.eol_status(), eol.label());
+        }
+        // a CR file opens as CR, not as LF
+        std::fs::write(&path, "x\ry\r").unwrap();
+        ed.load(path.clone()).unwrap();
+        assert_eq!((ed.file_eol, ed.eol), (FileEol::One(Eol::Cr), Eol::Cr));
+        assert_eq!(ed.buffer.text(), "x\ny\n");
+        ed.exec(EditCmd::ToggleLineEndings, &mut geo);
+        assert_eq!(ed.eol_status(), "CR→LF");
+        let _ = std::fs::remove_file(path);
+    }
 }

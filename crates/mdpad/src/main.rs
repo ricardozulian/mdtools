@@ -10,6 +10,8 @@ mod app;
 mod dialogs;
 mod fonts;
 mod formatted;
+#[cfg(target_os = "macos")]
+mod macos;
 mod markup;
 mod page;
 mod sysclip;
@@ -47,7 +49,12 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "mdpad",
         options,
-        Box::new(move |cc| Ok(Box::new(app::MdPad::new(cc, path)))),
+        Box::new(move |cc| {
+            // winit made the app menu before this call
+            #[cfg(target_os = "macos")]
+            macos::quit_asks_first();
+            Ok(Box::new(app::MdPad::new(cc, path)))
+        }),
     )
 }
 

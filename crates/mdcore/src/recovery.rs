@@ -12,7 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::editor::Editor;
+use crate::editor::{Editor, Eol};
 
 /// Seconds between snapshots while there are unsaved changes.
 pub const INTERVAL: f64 = 30.0;
@@ -24,8 +24,8 @@ pub struct Snapshot {
     pub id: String,
     /// The document's file path, `None` for an untitled document.
     pub path: Option<PathBuf>,
-    /// Save with CRLF line endings.
-    pub crlf: bool,
+    /// The line ends of the next save.
+    pub eol: Eol,
     /// Snapshot time, seconds since the Unix epoch.
     pub saved_at: u64,
     /// Document text (LF line endings).
@@ -170,14 +170,16 @@ impl Recovery {
         let mut s = Snapshot {
             id: id.to_string(),
             path: None,
-            crlf: false,
+            eol: Eol::Lf,
             saved_at: 0,
             text,
         };
         for line in meta.lines() {
             match line.split_once('=') {
                 Some(("path", v)) if !v.is_empty() => s.path = Some(PathBuf::from(v)),
-                Some(("crlf", v)) => s.crlf = v == "true",
+                Some(("eol", v)) => s.eol = Eol::from_label(v).unwrap_or(Eol::Lf),
+                // snapshots of older versions
+                Some(("crlf", "true")) => s.eol = Eol::Crlf,
                 Some(("saved", v)) => s.saved_at = v.parse().unwrap_or(0),
                 _ => {}
             }
@@ -233,12 +235,12 @@ impl Recovery {
             return;
         };
         let meta_text = format!(
-            "path={}\ncrlf={}\nsaved={}\n",
+            "path={}\neol={}\nsaved={}\n",
             ed.path
                 .as_ref()
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
-            ed.crlf,
+            ed.eol.label(),
             unix_now()
         );
         // text first: a meta file always points at a complete text file
@@ -309,7 +311,7 @@ mod tests {
     }
 
     fn dirty_editor() -> Editor {
-        let mut ed = Editor::from_recovered("hello", Some(PathBuf::from("notes.md")), true);
+        let mut ed = Editor::from_recovered("hello", Some(PathBuf::from("notes.md")), Eol::Crlf);
         ed.cursor = ed.buffer.len();
         ed.exec(EditCmd::Insert(" world".into()), &mut CellMarkup::default());
         ed
@@ -333,7 +335,7 @@ mod tests {
         let s = &found[0];
         assert_eq!(s.text, ed.buffer.text());
         assert_eq!(s.path.as_deref(), Some(Path::new("notes.md")));
-        assert!(s.crlf);
+        assert_eq!(s.eol, Eol::Crlf);
         assert_eq!(s.name(), "notes.md");
         b.remove(s);
         assert!(b.find_orphans().is_empty());

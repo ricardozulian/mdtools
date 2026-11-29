@@ -165,9 +165,12 @@ copies something or when you log out. It writes no files.
   (─ │ ┌ ┼ ═ ║ …) that stays open while you draw, a directory-tree
   template, and *Selection to Tree* — select indented lines and it
   converts them into a ├──/└── tree in a code fence.
-- **Line endings**: File → Line Endings toggles LF (Unix/macOS) ⇄ CRLF
-  (Windows), applied on save and shown in the status bar. Opened files
-  keep whatever they came with.
+- **Line endings**: File → Line Endings goes to the next type: LF
+  (Unix, Linux, macOS) → CRLF (Windows) → CR (classic Mac OS). The change
+  applies on save. Opened files keep the type they came with. The status
+  bar shows the type of the next save, after the file's own type when the
+  two are different: `CRLF→LF`, or `Mixed→LF` for a file with more than
+  one type.
 - **YAML**: front matter is highlighted key-by-key; `.yaml`/`.yml` files
   open in a dedicated YAML mode.
 - **Clipboard = the system clipboard** (see [Copy and paste](#copy-and-paste)).
@@ -223,9 +226,10 @@ for Windows, macOS and Linux) are in [BUILDING.md](BUILDING.md).
 - Automated checks cover current stable Rust on Windows, macOS, and Ubuntu.
   Terminal behavior still varies by emulator, shell, keyboard protocol,
   remote session, and multiplexer.
-- Opening preserves detected LF or CRLF line endings. Changing File -> Line
-  Endings intentionally rewrites the whole file with the selected style on
-  the next save.
+- Opening preserves detected LF, CRLF or CR line endings. A file with
+  mixed line endings saves with the type of most of its lines. Changing
+  File -> Line Endings intentionally rewrites the whole file with the
+  selected style on the next save.
 
 ## Terminal notes
 
@@ -250,5 +254,5 @@ for Windows, macOS and Linux) are in [BUILDING.md](BUILDING.md).
   as one edit, not as typed keys.
 - **tmux over SSH**: tmux passes an OSC 52 copy to your local clipboard
   only with `set -g set-clipboard on` in `~/.tmux.conf`.
-- Files keep their original line endings (CRLF/LF) on save; switch them
-  under File → Line Endings.
+- Files keep their original line endings (LF, CRLF or CR) on save;
+  change them under File → Line Endings.

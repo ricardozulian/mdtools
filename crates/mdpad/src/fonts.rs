@@ -48,6 +48,8 @@ const FACES: Faces = Faces {
     )],
     mono: &[("/System/Library/Fonts/Menlo.ttc", 0)],
     mono_bold: &[],
+    // emoji come from egui's bundled emoji font (Cargo.toml): egui cannot
+    // draw Apple Color Emoji, which has color bitmaps and no outlines
     symbols: &[("/System/Library/Fonts/Apple Symbols.ttf", 0)],
 };
 
@@ -118,7 +120,7 @@ const FACES: Faces = Faces {
         ("/usr/share/fonts/noto/NotoSansMono-Bold.ttf", 0),
     ],
     // emoji (the toolbar's 🔗 and 👁) come from egui's bundled emoji font,
-    // which Cargo.toml turns on for Linux only
+    // which Cargo.toml turns on for Linux and macOS
     symbols: &[
         (
             "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
