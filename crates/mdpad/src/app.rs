@@ -210,6 +210,9 @@ impl MdPad {
                         app.say("New file");
                     } else {
                         app.remember_recent();
+                        if app.ed.file_eol == mdcore::editor::FileEol::Mixed {
+                            app.say(app.ed.open_message());
+                        }
                     }
                 }
                 Err(e) => app.say(format!("Open failed: {e}")),
@@ -307,7 +310,7 @@ impl MdPad {
                         Ok(()) => {
                             self.remember_recent();
                             self.editor.follow_caret = true;
-                            self.say(format!("Opened {}", self.ed.doc_name()));
+                            self.say(self.ed.open_message());
                         }
                         Err(e) => self.say(format!("Open failed: {e}")),
                     }
@@ -452,8 +455,7 @@ impl MdPad {
                 self.item(ui, "Save", Cmd::Save);
                 self.item(ui, "Save As…", Cmd::SaveAs);
                 ui.separator();
-                let label = format!("Line Endings: {}", self.ed.line_ending_label());
-                self.item(ui, &label, Cmd::LineEndings);
+                self.item(ui, "Rotate Line Endings", Cmd::LineEndings);
                 ui.separator();
                 self.item(ui, "Exit", Cmd::Exit);
             });
@@ -594,11 +596,11 @@ impl MdPad {
                     (false, ViewMode::Markup) => "MARKUP",
                     (false, ViewMode::Formatted) => "FORMATTED",
                 };
-                let eol = self.ed.eol_status();
+                let eol = format!("{} ♻", self.ed.line_ending_label());
                 let tip = format!(
-                    "Line endings of the file: {}. Of the next save: {}.\nClick for the next type (LF, CRLF, CR).",
-                    self.ed.file_eol_label(),
-                    self.ed.line_ending_label()
+                    "Line endings of the next save: {}. Of the file on disk: {}.\nClick to rotate: LF, CRLF, CR.",
+                    self.ed.line_ending_label(),
+                    self.ed.file_eol_label()
                 );
                 let ctx = ui.ctx().clone();
                 if ui.small_button(eol).on_hover_text(tip).clicked()

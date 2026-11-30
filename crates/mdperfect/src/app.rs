@@ -531,7 +531,6 @@ impl App {
                 }
                 let ctx = MenuCtx {
                     theme_name: self.theme.name,
-                    line_ending: self.line_ending_label(),
                     keep_clipboard: self.clipboard.keep,
                 };
                 match menu::dropdown_hit(&ms, &ctx, x, y) {
@@ -997,10 +996,6 @@ impl App {
         self.run(EditCmd::Inline(style));
     }
 
-    fn line_ending_label(&self) -> &'static str {
-        self.ed.line_ending_label()
-    }
-
     // ------------------------------------------------------------ files
 
     fn do_after(&mut self, after: After) {
@@ -1068,7 +1063,7 @@ impl App {
         match self.ed.load(path) {
             Ok(()) => {
                 self.reset_view();
-                self.set_status(format!("Opened {}", self.ed.doc_name()));
+                self.set_status(self.ed.open_message());
             }
             Err(e) => self.set_status(format!("Open failed: {e}")),
         }
@@ -1201,7 +1196,6 @@ impl App {
             (Focus::Menu(_), false) => Some(menu_hint),
             _ => self.status_msg.as_deref(),
         };
-        let eol_status = self.ed.eol_status();
         chrome::draw_status(
             screen,
             self.theme,
@@ -1218,12 +1212,11 @@ impl App {
                         ViewMode::Formatted => "FORMATTED",
                     }
                 },
-                eol_label: &eol_status,
+                eol_label: self.ed.line_ending_label(),
             },
         );
 
         // hardware cursor: editor caret, dialog field caret, or hidden
-        let line_ending = self.line_ending_label();
         let keep_clipboard = self.clipboard.keep;
         match &mut self.focus {
             Focus::Editor => screen.set_cursor(caret),
@@ -1231,7 +1224,6 @@ impl App {
                 let theme = self.theme;
                 let ctx = MenuCtx {
                     theme_name: theme.name,
-                    line_ending,
                     keep_clipboard,
                 };
                 menu::draw_dropdown(screen, theme, ms, &ctx);
@@ -1981,7 +1973,7 @@ mod tests {
         a.ed.path = Some(dir.clone());
         for (label, bytes) in [("CRLF", "a\r\nb\r\n"), ("CR", "a\rb\r"), ("LF", "a\nb\n")] {
             a.execute(Command::LineEndings);
-            assert_eq!(a.line_ending_label(), label);
+            assert_eq!(a.ed.line_ending_label(), label);
             assert!(a.ed.modified);
             assert!(a.status_msg.as_deref().is_some_and(|m| m.contains(label)));
             a.save();

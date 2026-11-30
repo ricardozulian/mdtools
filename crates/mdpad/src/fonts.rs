@@ -180,7 +180,7 @@ fn desktop_fallbacks() -> Vec<(String, u32)> {
 
 /// Symbols of the check sample: each one must come from some font of the
 /// chain, or it shows as a box.
-const PROBE: &str = "—→←┌─┐⚠✅❌📄😀🔗👁";
+const PROBE: &str = "—→←┌─┐⚠✅❌📄😀🔗👁♻";
 
 /// With `MDPAD_TRACE`: writes which font of each family has each probe
 /// symbol, once (the fonts are ready after the first frame).

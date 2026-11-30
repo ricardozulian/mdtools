@@ -88,6 +88,40 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
         c.run(EditCmd::Paste("a\r\nb".into()));
         c.expect_text("a\nb");
     }
+    {
+        let mut c = case("a space and a word at the paragraph end", "abc\n", make);
+        c.ed.cursor = 3;
+        c.run(EditCmd::Insert(" ".into()));
+        c.run(EditCmd::Insert("x".into()));
+        c.expect_text("abc x\n");
+    }
+    {
+        let src = "a ~~word~~\n";
+        let mut c = case(
+            "a space at the end of a styled word goes outside",
+            src,
+            make,
+        );
+        c.ed.cursor = src.find("word").unwrap() + 4;
+        c.run(EditCmd::Insert(" ".into()));
+        c.expect_text("a ~~word~~ \n");
+        c.run(EditCmd::Insert("x".into()));
+        c.expect_text("a ~~word~~ x\n");
+    }
+    {
+        let src = "**~~ab~~** c\n";
+        let mut c = case("a space leaves all the styles that end there", src, make);
+        c.ed.cursor = src.find("ab").unwrap() + 2;
+        c.run(EditCmd::Insert(" ".into()));
+        c.expect_text("**~~ab~~**  c\n");
+    }
+    {
+        let src = "~~abcd~~\n";
+        let mut c = case("a space inside a styled word stays inside", src, make);
+        c.ed.cursor = src.find("cd").unwrap();
+        c.run(EditCmd::Insert(" ".into()));
+        c.expect_text("~~ab cd~~\n");
+    }
 
     // ---------------------------------------------------- Enter
     {
@@ -99,6 +133,43 @@ pub fn editing_suite(make: GeometryFactory<'_>) {
         c.ed.cursor = 5;
         c.run(EditCmd::Enter);
         c.expect_text("hello\n\n world\n");
+    }
+    {
+        let src = "x ~~abcd~~ y\n";
+        let mut c = case("Enter inside a styled word closes and opens it", src, make);
+        c.ed.cursor = src.find("cd").unwrap();
+        c.run(EditCmd::Enter);
+        c.expect_text("x ~~ab~~\n\n~~cd~~ y\n");
+        c.expect_cursor(12);
+    }
+    {
+        let src = "***abcd***\n";
+        let mut c = case("Enter inside bold italic closes both styles", src, make);
+        c.ed.cursor = src.find("cd").unwrap();
+        c.run(EditCmd::Enter);
+        c.expect_text("***ab***\n\n***cd***\n");
+    }
+    {
+        let src = "a `abcd` b\n";
+        let mut c = case("Enter inside a code span splits it", src, make);
+        c.ed.cursor = src.find("cd").unwrap();
+        c.run(EditCmd::Enter);
+        c.expect_text("a `ab`\n\n`cd` b\n");
+    }
+    {
+        let src = "~~ab~~ c\n";
+        let mut c = case("Enter at the end of a styled word goes outside", src, make);
+        c.ed.cursor = src.find("ab").unwrap() + 2;
+        c.run(EditCmd::Enter);
+        c.expect_text("~~ab~~\n\n c\n");
+        c.expect_cursor(8);
+    }
+    {
+        let src = "- **abcd**\n";
+        let mut c = case("Enter inside a styled word of a list item", src, make);
+        c.ed.cursor = src.find("cd").unwrap();
+        c.run(EditCmd::Enter);
+        c.expect_text("- **ab**\n- **cd**\n");
     }
     {
         let mut c = case(

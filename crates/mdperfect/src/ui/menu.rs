@@ -136,7 +136,7 @@ pub const MENUS: &[MenuDef] = &[
             },
             MenuItem::Sep,
             MenuItem::Item {
-                label: "Line Endings",
+                label: "Rotate Line Endings",
                 hotkey: 'l',
                 shortcut: "",
                 cmd: Command::LineEndings,
@@ -413,8 +413,6 @@ pub enum DropdownHit {
 pub struct MenuCtx<'a> {
     /// Current theme name interpolated into the View menu.
     pub theme_name: &'a str,
-    /// Current line-ending mode interpolated into the File menu.
-    pub line_ending: &'a str,
     /// The `keep_clipboard` setting, shown in the Edit menu (Linux).
     pub keep_clipboard: bool,
 }
@@ -455,7 +453,6 @@ fn item_label(it: &MenuItem, ctx: &MenuCtx) -> Option<(String, char, &'static st
                     "Keep Copy After Exit: {}",
                     if ctx.keep_clipboard { "On" } else { "Off" }
                 ),
-                Command::LineEndings => format!("Line Endings: {}", ctx.line_ending),
                 _ => (*label).to_string(),
             };
             Some((text, *hotkey, shortcut))

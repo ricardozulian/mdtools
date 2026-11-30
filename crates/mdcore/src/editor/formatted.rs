@@ -5,7 +5,24 @@ use std::ops::Range;
 
 use super::{Editor, Notice, ViewMode};
 use crate::geometry::Geometry;
-use crate::md::parse::{Block, BlockKind};
+use crate::md::parse::{Block, BlockKind, StyleRun, style_runs};
+
+/// `at` moved past the closing delimiters that start at `at` (the caret
+/// at the end of a styled word is inside them).
+fn past_closers(runs: &[StyleRun], mut at: usize) -> usize {
+    while let Some(r) = runs.iter().find(|r| r.inner().end == at) {
+        at = r.range.end;
+    }
+    at
+}
+
+/// `at` moved before the opening delimiters that end at `at`.
+fn before_openers(runs: &[StyleRun], mut at: usize) -> usize {
+    while let Some(r) = runs.iter().find(|r| r.inner().start == at) {
+        at = r.range.start;
+    }
+    at
+}
 
 impl Editor {
     /// Last block whose range contains `off` (inclusive end).
@@ -60,6 +77,71 @@ impl Editor {
         false
     }
 
+    /// The inline styles of the paragraph or heading around `at`.
+    fn style_runs_at(&self, at: usize) -> Vec<StyleRun> {
+        let Some(b) = self.block_containing(at) else {
+            return Vec::new();
+        };
+        if !matches!(b.kind, BlockKind::Paragraph | BlockKind::Heading(_)) {
+            return Vec::new();
+        }
+        let start = self.buffer.line_start(self.buffer.line_of(b.range.start));
+        style_runs(self.buffer.text(), start..b.range.end)
+    }
+
+    /// True when a delimiter character is at `at`: only then can the
+    /// caret be at the edge of a styled word.
+    fn delimiter_at(&self, at: usize) -> bool {
+        matches!(
+            self.buffer.text().as_bytes().get(at),
+            Some(b'*' | b'_' | b'~' | b'`')
+        )
+    }
+
+    /// The edit for a paragraph break `insertion` at `at`. At the edge
+    /// of a styled word, the break goes outside the word. Inside it, the
+    /// styles close before the break and open again after it. Spaces
+    /// next to the break go: a delimiter next to a space is not one.
+    fn split_styles(&self, at: usize, insertion: String) -> (Range<usize>, String) {
+        let src = self.buffer.text();
+        let runs = if self.has_delimiters(at) {
+            self.style_runs_at(at)
+        } else {
+            Vec::new()
+        };
+        let at = before_openers(&runs, past_closers(&runs, at));
+        let mut open: Vec<&StyleRun> = runs
+            .iter()
+            .filter(|r| r.inner().start < at && at < r.inner().end)
+            .collect();
+        if open.is_empty() {
+            return (at..at, insertion);
+        }
+        open.sort_by_key(|r| (r.range.start, std::cmp::Reverse(r.range.end)));
+        let before = at - src[..at].trim_end_matches([' ', '\t']).len();
+        let after = src[at..].len() - src[at..].trim_start_matches([' ', '\t']).len();
+        let closers: String = open
+            .iter()
+            .rev()
+            .map(|r| &src[r.inner().end..r.range.end])
+            .collect();
+        let openers: String = open
+            .iter()
+            .map(|r| &src[r.range.start..r.inner().start])
+            .collect();
+        (
+            at - before..at + after,
+            format!("{closers}{insertion}{openers}"),
+        )
+    }
+
+    /// True when the block around `at` has a delimiter character (a
+    /// quick test before the parse of its styles).
+    fn has_delimiters(&self, at: usize) -> bool {
+        self.block_containing(at)
+            .is_some_and(|b| self.buffer.text()[b.range.clone()].contains(['*', '_', '~', '`']))
+    }
+
     /// Replace the selection if it is editable; returns true when handled.
     fn fmt_replace_selection(&mut self, text: &str) -> bool {
         let Some(sel) = self.sel_range() else {
@@ -86,6 +168,13 @@ impl Editor {
             self.notice = Some(Notice::ReadOnlyHere);
             return;
         }
+        // a space at the end of a styled word goes after the closing
+        // delimiter: GFM does not close a style after a space
+        let at = if text.starts_with(char::is_whitespace) && self.delimiter_at(at) {
+            past_closers(&self.style_runs_at(at), at)
+        } else {
+            at
+        };
         self.apply_edit(at..at, text);
     }
 
@@ -107,6 +196,9 @@ impl Editor {
             None => geo.snap(&self.buffer, self.cursor),
         };
         let block = self.block_containing(at).cloned();
+        let in_code = block
+            .as_ref()
+            .is_some_and(|b| b.kind == BlockKind::CodeBlock);
         let insertion = match block
             .as_ref()
             .map(|b| (&b.kind, b.quote_depth, b.list.clone()))
@@ -147,8 +239,13 @@ impl Editor {
         if self.fmt_replace_selection(&insertion) {
             return;
         }
+        let (range, insertion) = if in_code {
+            (at..at, insertion)
+        } else {
+            self.split_styles(at, insertion)
+        };
         self.history.break_group();
-        self.apply_edit(at..at, &insertion);
+        self.apply_edit(range, &insertion);
     }
 
     /// Enter on an empty list item: removes the item's line content and

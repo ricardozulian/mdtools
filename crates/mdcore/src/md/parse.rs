@@ -307,6 +307,29 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Spaces at the end of a paragraph's last line are not Markdown text,
+    /// but the caret must get past them: a space typed at the end of a
+    /// paragraph stays there until the next word. They become a plain span.
+    fn trailing_spaces(&mut self, end: usize) {
+        if self.table.is_some() || self.image > 0 {
+            return;
+        }
+        let line = self.src[..end.min(self.src.len())].trim_end_matches(['\n', '\r']);
+        let text = line.trim_end_matches([' ', '\t']);
+        let Some(cur) = self.cur.as_mut() else {
+            return;
+        };
+        let last = cur.spans.last().map_or(cur.range.start, |s| s.range.end);
+        if text.len() < line.len() && text.len() >= last {
+            cur.spans.push(Span {
+                text: SpanText::Verbatim,
+                flags: 0,
+                range: text.len()..line.len(),
+            });
+            cur.range.end = cur.range.end.max(line.len());
+        }
+    }
+
     fn sink(&mut self, span: Span) {
         if self.image > 0 {
             if let SpanText::Verbatim = span.text {
@@ -487,11 +510,13 @@ impl<'a> Builder<'a> {
 
     fn end_tag(&mut self, tag: TagEnd, range: Range<usize>) {
         match tag {
-            TagEnd::Paragraph
-            | TagEnd::Heading(_)
-            | TagEnd::CodeBlock
-            | TagEnd::HtmlBlock
-            | TagEnd::MetadataBlock(_) => self.finish(range.end),
+            TagEnd::Paragraph | TagEnd::Heading(_) => {
+                self.trailing_spaces(range.end);
+                self.finish(range.end)
+            }
+            TagEnd::CodeBlock | TagEnd::HtmlBlock | TagEnd::MetadataBlock(_) => {
+                self.finish(range.end)
+            }
             TagEnd::BlockQuote(_) => {
                 self.finish(range.end);
                 self.quote_depth = self.quote_depth.saturating_sub(1);
@@ -616,6 +641,59 @@ pub fn parse(src: &str) -> Vec<Block> {
 /// lines then come out as in [`parse`].
 pub fn parse_region(src: &str, range: Range<usize>) -> Vec<Block> {
     with_empty_lines(src, parse_blocks(src, range.clone()), range)
+}
+
+/// One inline style in the source: emphasis, strong, strikethrough or a
+/// code span, with the byte lengths of its two delimiters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleRun {
+    /// Source range, delimiters included.
+    pub range: Range<usize>,
+    /// Length of the opening delimiter (`*`, `**`, `~~`, `` ` ``).
+    pub open: usize,
+    /// Length of the closing delimiter.
+    pub close: usize,
+}
+
+impl StyleRun {
+    /// The range between the two delimiters.
+    pub fn inner(&self) -> Range<usize> {
+        self.range.start + self.open..self.range.end - self.close
+    }
+}
+
+/// The inline styles of `src[range]`, parsed as a stand-alone document,
+/// with offsets into the whole `src`. Links are not included.
+pub fn style_runs(src: &str, range: Range<usize>) -> Vec<StyleRun> {
+    let text = &src[range.clone()];
+    let mut runs = Vec::new();
+    for (event, r) in Parser::new_ext(text, options()).into_offset_iter() {
+        let s = &text[r.clone()];
+        let ends = |c: u8| {
+            let b = s.as_bytes();
+            let lead = b.iter().take_while(|&&x| x == c).count();
+            let trail = b.iter().rev().take_while(|&&x| x == c).count();
+            (lead, trail)
+        };
+        let (open, close) = match event {
+            Event::Start(Tag::Emphasis) => (1, 1),
+            Event::Start(Tag::Strong) => (2, 2),
+            Event::Start(Tag::Strikethrough) => {
+                let (lead, trail) = ends(b'~');
+                (lead.min(2), trail.min(2))
+            }
+            Event::Code(_) => ends(b'`'),
+            _ => continue,
+        };
+        if open > 0 && close > 0 && open + close < s.len() {
+            runs.push(StyleRun {
+                range: range.start + r.start..range.start + r.end,
+                open,
+                close,
+            });
+        }
+    }
+    runs
 }
 
 /// The Markdown blocks of `src[range]`, without empty lines.
@@ -939,6 +1017,35 @@ mod tests {
         assert_eq!(blocks[0].kind, BlockKind::Metadata);
         assert_eq!(texts(src, &blocks[0]), vec!["title: Test\n"]);
         assert_eq!(blocks[1].kind, BlockKind::Paragraph);
+    }
+
+    #[test]
+    fn trailing_spaces_of_a_paragraph_are_a_plain_span() {
+        let blocks = parse("abc \n");
+        let spans: Vec<_> = blocks[0]
+            .spans
+            .iter()
+            .map(|s| (s.range.clone(), s.flags))
+            .collect();
+        assert_eq!(spans, vec![(0..3, 0), (3..4, 0)]);
+        let blocks = parse("a ~~word~~ \n");
+        let last = blocks[0].spans.last().unwrap();
+        assert_eq!((last.range.clone(), last.flags), (10..11, 0));
+    }
+
+    #[test]
+    fn style_runs_give_the_delimiters() {
+        let src = "x ***ab*** ~~c~~ `d` y";
+        let runs: Vec<_> = style_runs(src, 0..src.len())
+            .iter()
+            .map(|r| (r.range.clone(), r.inner()))
+            .collect();
+        assert!(runs.contains(&(11..16, 13..14)), "{runs:?}");
+        assert!(runs.contains(&(17..20, 18..19)), "{runs:?}");
+        assert!(
+            runs.iter().any(|(r, i)| *r == (2..10) && i.len() < 8),
+            "{runs:?}"
+        );
     }
 
     #[test]

@@ -66,7 +66,7 @@ fn push_linear(runs: &mut Vec<Run>, src: &str, range: Range<usize>, flags: u8) {
 
 /// Runs for flowing inline content (paragraphs, headings, table cells).
 /// Whitespace collapses to one space mapped to its first grapheme; leading
-/// and trailing whitespace is concealed.
+/// whitespace is concealed, and trailing whitespace shows as one space.
 pub fn flow_runs(src: &str, spans: &[Span], empty_at: usize) -> Vec<Run> {
     let mut runs = Vec::new();
     let mut has_content = false;
@@ -146,6 +146,9 @@ pub fn flow_runs(src: &str, spans: &[Span], empty_at: usize) -> Vec<Run> {
             }
         }
     }
+    // a space typed at the end of the block shows, so the caret can sit
+    // after it (the parse makes it a span: see `trailing_spaces`)
+    flush_space(&mut runs, &mut pending);
     if runs.is_empty() {
         // empty block: a zero-width run gives the caret a place to sit
         runs.push(Run {

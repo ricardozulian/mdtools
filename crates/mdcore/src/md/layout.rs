@@ -377,6 +377,21 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        if let Some((sr, sf)) = pending_space.take() {
+            // a space typed at the end of the block shows, so the caret
+            // can sit after it (the parse makes it a span: see
+            // `trailing_spaces` in md::parse)
+            if col + 1 > self.width {
+                flush_line!();
+            }
+            Builder::append(
+                &mut segs,
+                &mut col,
+                " ",
+                sf,
+                SourceMap::Linear(sr.start..sr.start + space_head(self.src, &sr)),
+            );
+        }
         let anchor = line_anchor(&segs, block.range.start);
         self.push_line(bi, anchor, segs);
     }

@@ -452,14 +452,17 @@ impl Editor {
         }
     }
 
-    /// The status-bar text: the save type, after the file's own type when
-    /// the two are different ("CRLF→LF", "Mixed→LF").
-    pub fn eol_status(&self) -> String {
-        match self.file_eol {
-            FileEol::One(eol) if eol != self.eol => format!("{}→{}", eol.label(), self.eol.label()),
-            FileEol::Mixed => format!("Mixed→{}", self.eol.label()),
-            _ => self.eol.label().to_string(),
+    /// The status-bar text after a file opens: "Opened <name>", and a
+    /// note for a file with mixed line ends.
+    pub fn open_message(&self) -> String {
+        let mut msg = format!("Opened {}", self.doc_name());
+        if self.file_eol == FileEol::Mixed {
+            msg.push_str(&format!(
+                " — mixed line ends: the save uses {}",
+                self.eol.label()
+            ));
         }
+        msg
     }
 
     /// True for `.yaml`/`.yml` files, which edit as markup only.
@@ -885,7 +888,7 @@ impl Eol {
         if cfg!(windows) { Eol::Crlf } else { Eol::Lf }
     }
 
-    /// The next type of the File → Line Endings rotation: LF, CRLF, CR.
+    /// The next type of the File → Rotate Line Endings command: LF, CRLF, CR.
     pub fn next(self) -> Self {
         match self {
             Eol::Lf => Eol::Crlf,
@@ -1003,7 +1006,10 @@ mod eol_tests {
         std::fs::write(&path, "a\r\nb\nc\r\n").unwrap();
         let (mut ed, _) = Editor::open_or_new(Some(path.clone())).unwrap();
         assert_eq!(ed.file_eol, FileEol::Mixed);
-        assert_eq!(ed.eol_status(), "Mixed→CRLF");
+        assert!(
+            ed.open_message()
+                .ends_with("mixed line ends: the save uses CRLF")
+        );
         let mut geo = crate::geometry::cells::CellMarkup::default();
         for (eol, bytes) in [
             (Eol::Cr, "a\rb\rc\r"),
@@ -1016,7 +1022,7 @@ mod eol_tests {
             ed.save_to(path.clone()).unwrap();
             assert_eq!(std::fs::read_to_string(&path).unwrap(), bytes);
             assert_eq!(ed.file_eol, FileEol::One(eol));
-            assert_eq!(ed.eol_status(), eol.label());
+            assert_eq!(ed.line_ending_label(), eol.label());
         }
         // a CR file opens as CR, not as LF
         std::fs::write(&path, "x\ry\r").unwrap();
@@ -1024,7 +1030,7 @@ mod eol_tests {
         assert_eq!((ed.file_eol, ed.eol), (FileEol::One(Eol::Cr), Eol::Cr));
         assert_eq!(ed.buffer.text(), "x\ny\n");
         ed.exec(EditCmd::ToggleLineEndings, &mut geo);
-        assert_eq!(ed.eol_status(), "CR→LF");
+        assert_eq!(ed.line_ending_label(), "LF");
         let _ = std::fs::remove_file(path);
     }
 }

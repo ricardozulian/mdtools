@@ -151,7 +151,7 @@ pub const TERMINAL_NATIVE: Theme = Theme {
         bold: Style::new(Color::Reset, Color::Reset).with(attr::BOLD),
         // distinct color: not every terminal/font renders italics
         italic: Style::new(Color::Magenta, Color::Reset).with(attr::ITALIC),
-        strike: Style::new(Color::Reset, Color::Reset).with(attr::STRIKE),
+        strike: Style::new(Color::DarkGrey, Color::Reset).with(attr::STRIKE),
         code: Style::new(Color::Yellow, Color::Reset),
         code_block: Style::new(Color::Yellow, Color::Reset),
         link: Style::new(Color::Cyan, Color::Reset).with(attr::UNDERLINE),
