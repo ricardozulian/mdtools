@@ -129,6 +129,20 @@ fn main() -> io::Result<()> {
     }
 }
 
+/// With the `MDPERFECT_TEST_PANIC` environment variable set, F12 makes
+/// mdperfect panic: the check scripts use it to test the crash snapshot.
+fn test_panic(ev: &event::Event) {
+    use std::sync::OnceLock;
+    static ON: OnceLock<bool> = OnceLock::new();
+    if let event::Event::Key(k) = ev
+        && k.code == event::KeyCode::F(12)
+        && k.kind != event::KeyEventKind::Release
+        && *ON.get_or_init(|| std::env::var_os("MDPERFECT_TEST_PANIC").is_some())
+    {
+        panic!("test panic (F12 with MDPERFECT_TEST_PANIC set)");
+    }
+}
+
 /// The event loop. Returns on quit, or with an error when the terminal is
 /// gone; a closing terminal also ends it through [`emergency::requested`].
 fn run(app: &mut App) -> io::Result<()> {
@@ -161,6 +175,7 @@ fn run(app: &mut App) -> io::Result<()> {
             pending.push(event::read()?);
         }
         for ev in &pending {
+            test_panic(ev);
             match input::translate(ev) {
                 Action::Resize(nw, nh) => screen.resize(nw, nh),
                 action => app.handle(action),
