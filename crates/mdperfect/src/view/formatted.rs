@@ -135,7 +135,7 @@ fn seg_style(theme: &Theme, block: Option<&Block>, fl: u8, source: &SourceMap) -
     }
     if fl & flags::STRIKE != 0 {
         style.attrs |= theme.md.strike.attrs;
-        // gray too: Terminal.app (macOS) does not draw the strikethrough line
+        // a color too: Terminal.app (macOS) does not draw the strikethrough line
         if style.fg == theme.text.fg {
             style.fg = theme.md.strike.fg;
         }

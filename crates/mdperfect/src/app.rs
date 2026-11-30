@@ -189,7 +189,11 @@ impl App {
 
     /// Routes one semantic input action through the active focus state.
     pub fn handle(&mut self, action: Action) {
-        self.status_msg = None;
+        // a mouse release or move (Action::None) comes right after the
+        // click that showed a message: keep the message for those
+        if !matches!(action, Action::None | Action::Resize(..)) {
+            self.status_msg = None;
+        }
         self.follow_cursor =
             !matches!(action, Action::Wheel(_) | Action::None | Action::Resize(..));
         let focus = std::mem::replace(&mut self.focus, Focus::Editor);
@@ -1980,6 +1984,22 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&dir).unwrap(), bytes);
         }
         let _ = std::fs::remove_file(dir);
+    }
+
+    #[test]
+    fn message_stays_after_a_mouse_release() {
+        let mut a = app_with("a\n");
+        a.set_status("Line endings: CRLF");
+        // the release of the click on the menu item, then a mouse move
+        a.handle(Action::None);
+        a.handle(Action::None);
+        assert_eq!(a.status_msg.as_deref(), Some("Line endings: CRLF"));
+        // the next key clears it
+        a.handle(Action::Move {
+            motion: Motion::Right,
+            select: false,
+        });
+        assert_eq!(a.status_msg, None);
     }
 
     #[test]
