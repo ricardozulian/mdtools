@@ -8,7 +8,7 @@ crash recovery, and copy and paste.
 | Tool | Runs in | Binary |
 |---|---|---|
 | [**mdperfect**](#mdperfect) | A terminal: Windows, macOS, Linux, over SSH, in tmux. MS-DOS Edit's interface. | ~1 MB |
-| [**mdpad**](#mdpad) | A desktop window: a clean page with real fonts. | ~6 MB |
+| [**mdpad**](#mdpad) | A desktop window: a clean page with real fonts. | ~9 MB |
 
 ```
 crates/mdcore     the shared editing core (parser, editing rules, clipboard, recovery)
@@ -68,6 +68,9 @@ editing rules as mdperfect:
   syntax-colored Markdown source; both are editable.
 - Menus, a toolbar, Find/Replace, Insert Table, box characters, native file
   dialogs, drag-and-drop, light and dark themes, zoom.
+- Built-in fonts, the same on every system: Inter for text and JetBrains
+  Mono for code (SIL Open Font License 1.1, in `crates/mdpad/assets/fonts`).
+  View → Font switches to the system's own fonts.
 - Crash recovery: unsaved changes are snapshotted every 30 seconds and
   offered back if mdpad closes unexpectedly.
 - Copy gives clean text to other programs, formatted text to Word and

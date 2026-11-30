@@ -217,8 +217,9 @@ Use the `release-gui` profile, not `--release`: it optimizes for speed
 (text layout) instead of size. Install it the same way as mdperfect, for
 example `cargo install --path crates/mdpad --profile release-gui`.
 
-mdpad draws with OpenGL by default (about 6 MB binary; with a 1 MB
-document about 55 MB in Task Manager, 79 MB working set). Its
+mdpad draws with OpenGL by default (about 9 MB binary, 2 MB of it the
+built-in fonts; with a 1 MB document about 55 MB in Task Manager, 79 MB
+working set). Its
 window library, glutin 0.32.3, is vendored in `third_party/glutin` with a
 one-line fix for Windows GPU drivers that report too many pixel formats
 (see `third_party/glutin/PATCHED.md`). For machines without usable OpenGL,

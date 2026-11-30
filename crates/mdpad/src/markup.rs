@@ -447,6 +447,11 @@ impl PageView for MarkupView {
         MarkupView::configure(self, text_width, theme, yaml, font_size);
     }
 
+    fn reset_layout(&mut self) {
+        self.cache.clear();
+        self.version = u64::MAX;
+    }
+
     fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
         MarkupView::refresh_doc(self, buffer, doc);
     }
@@ -610,7 +615,7 @@ mod tests {
     /// A context with fonts ready, no window needed.
     fn ctx() -> Context {
         let ctx = Context::default();
-        crate::fonts::install(&ctx);
+        crate::fonts::install(&ctx, crate::fonts::FontChoice::BuiltIn);
         let mut out = ctx.run_ui(RawInput::default(), |_| {});
         out.textures_delta.clear(); // no renderer in tests
         ctx

@@ -8,11 +8,12 @@ publish = false
 
 [features]
 default = ["glow"]
-# OpenGL renderer (the default): 6 MB binary, ~95 MB RAM. Uses the patched
-# glutin in third_party/glutin (WGL pixel-format count fix).
+# OpenGL renderer (the default): 9 MB binary (2 MB of it the built-in
+# fonts), ~95 MB RAM. Uses the patched glutin in third_party/glutin (WGL
+# pixel-format count fix).
 glow = ["eframe/glow"]
 # wgpu renderer (DirectX 12 / Metal / Vulkan) for machines without usable
-# OpenGL, e.g. Windows on ARM: 10.5 MB binary, ~200 MB RAM.
+# OpenGL, e.g. Windows on ARM: 10.5 MB binary + 2 MB of fonts, ~200 MB RAM.
 wgpu = ["eframe/wgpu"]
 
 [dependencies]

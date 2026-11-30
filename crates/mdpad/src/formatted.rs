@@ -844,6 +844,11 @@ impl PageView for FormattedView {
         }
     }
 
+    fn reset_layout(&mut self) {
+        self.cache.clear();
+        self.version = u64::MAX;
+    }
+
     fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
         if self.version == buffer.version() {
             self.blocks_ref.set(&doc.blocks);
@@ -1229,7 +1234,7 @@ pub(crate) mod tests {
 
     fn ctx() -> Context {
         let ctx = Context::default();
-        crate::fonts::install(&ctx);
+        crate::fonts::install(&ctx, crate::fonts::FontChoice::BuiltIn);
         let mut out = ctx.run_ui(RawInput::default(), |_| {});
         out.textures_delta.clear(); // no renderer in tests
         ctx

@@ -15,6 +15,8 @@ use crate::theme::PadTheme;
 pub trait PageView: Geometry {
     /// Changes the inputs that affect every item's layout.
     fn configure(&mut self, text_width: f32, theme: &PadTheme, yaml: bool, font_size: f32);
+    /// Drops all the cached layout (the fonts changed).
+    fn reset_layout(&mut self);
     /// Brings the item index up to date with the buffer.
     fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks);
     /// Height of one body text row.

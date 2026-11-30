@@ -11,6 +11,7 @@ use eframe::egui::{
 use mdcore::editor::{Clip, EditCmd, Editor, Inline, Notice, ViewMode};
 
 use crate::dialogs::{BoxPalette, FindPanel, TableDialog};
+use crate::fonts::FontChoice;
 use crate::formatted::FormattedView;
 use crate::markup::MarkupView;
 use crate::page::PageView;
@@ -42,6 +43,7 @@ enum Cmd {
     PastePlain,
     SelectAll,
     Theme,
+    Font,
     KeepClipboard,
     ToggleView,
     ZoomIn,
@@ -163,14 +165,17 @@ pub struct MdPad {
     orphans: Vec<Snapshot>,
     /// The system clipboard, for copies with HTML.
     clipboard: sysclip::Writer,
+    /// Built-in or system fonts (setting `font`).
+    font: FontChoice,
 }
 
 impl MdPad {
     /// Creates the app, restoring theme and recent files, and opens `path`.
     pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>) -> Self {
-        crate::fonts::install(&cc.egui_ctx);
         let storage = cc.storage;
         let get = |k: &str| storage.and_then(|s| s.get_string(k)).unwrap_or_default();
+        let font = FontChoice::from_key(&get("font"));
+        crate::fonts::install(&cc.egui_ctx, font);
         let theme = PadTheme::by_name(&get("theme"));
         cc.egui_ctx.set_visuals(theme.visuals());
         let recent = get("recent")
@@ -197,6 +202,7 @@ impl MdPad {
             recovery: Recovery::new(recovery_dir()),
             orphans: Vec::new(),
             clipboard: sysclip::Writer::new(get("keep_clipboard") != "false"),
+            font,
         };
         app.orphans = app.recovery.find_orphans();
         if let Ok(size) = get("font_size").parse::<f32>() {
@@ -386,6 +392,13 @@ impl MdPad {
                 self.theme = if self.theme.dark { &LIGHT } else { &DARK };
                 ctx.set_visuals(self.theme.visuals());
             }
+            Cmd::Font => {
+                self.font = self.font.other();
+                crate::fonts::install(ctx, self.font);
+                self.markup.reset_layout();
+                self.formatted.reset_layout();
+                self.say(format!("Font: {}", self.font.name()));
+            }
             Cmd::KeepClipboard => self.clipboard.keep = !self.clipboard.keep,
             Cmd::ToggleView => self.exec(ctx, EditCmd::ToggleView),
             Cmd::ZoomIn => self.font_size = (self.font_size + 1.0).min(32.0),
@@ -490,6 +503,8 @@ impl MdPad {
                 ui.separator();
                 let label = format!("Theme: {}", self.theme.name);
                 self.item(ui, &label, Cmd::Theme);
+                let label = format!("Font: {}", self.font.name());
+                self.item(ui, &label, Cmd::Font);
                 self.item(ui, "Zoom In", Cmd::ZoomIn);
                 self.item(ui, "Zoom Out", Cmd::ZoomOut);
             });
@@ -851,6 +866,7 @@ impl eframe::App for MdPad {
         storage.set_string("theme", self.theme.name.to_string());
         storage.set_string("font_size", self.font_size.to_string());
         storage.set_string("keep_clipboard", self.clipboard.keep.to_string());
+        storage.set_string("font", self.font.key().to_string());
         let recent: Vec<String> = self
             .recent
             .iter()

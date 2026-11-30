@@ -1,10 +1,86 @@
-//! Font setup: use the operating system's own UI and code fonts (real bold
-//! and italic faces), with egui's built-in fonts as the fallback chain.
-//! Nothing is bundled, so the binary stays small and text looks native.
+//! Font setup. Two choices (setting `font`, View menu):
+//! - Built-in (the default): Inter for text and JetBrains Mono for code,
+//!   bundled in the binary (`assets/fonts`, SIL Open Font License 1.1), so
+//!   mdpad looks the same on every system.
+//! - System: the operating system's own UI and code fonts.
+//!
+//! Both have real bold and italic faces. Behind the chosen faces come the
+//! system fonts (symbols, code, body) and egui's own fonts, for the
+//! characters that the chosen faces lack.
 
 use std::sync::Arc;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
+
+/// Which fonts mdpad uses for text and code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontChoice {
+    /// Inter and JetBrains Mono, bundled in the binary.
+    BuiltIn,
+    /// The operating system's own fonts.
+    System,
+}
+
+impl FontChoice {
+    /// The name in the menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            FontChoice::BuiltIn => "Built-in",
+            FontChoice::System => "System",
+        }
+    }
+
+    /// The value of the setting `font`.
+    pub fn key(self) -> &'static str {
+        match self {
+            FontChoice::BuiltIn => "built-in",
+            FontChoice::System => "system",
+        }
+    }
+
+    /// The choice for a setting value; Built-in for an empty or unknown one.
+    pub fn from_key(key: &str) -> Self {
+        if key == "system" {
+            FontChoice::System
+        } else {
+            FontChoice::BuiltIn
+        }
+    }
+
+    /// The other choice (the menu item switches).
+    pub fn other(self) -> Self {
+        match self {
+            FontChoice::BuiltIn => FontChoice::System,
+            FontChoice::System => FontChoice::BuiltIn,
+        }
+    }
+}
+
+/// The bundled faces: (font name, file contents).
+const INTER_REGULAR: (&str, &[u8]) = (
+    "inter-regular",
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+);
+const INTER_BOLD: (&str, &[u8]) = (
+    "inter-bold",
+    include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+);
+const INTER_ITALIC: (&str, &[u8]) = (
+    "inter-italic",
+    include_bytes!("../assets/fonts/Inter-Italic.ttf"),
+);
+const INTER_BOLD_ITALIC: (&str, &[u8]) = (
+    "inter-bold-italic",
+    include_bytes!("../assets/fonts/Inter-BoldItalic.ttf"),
+);
+const MONO_REGULAR: (&str, &[u8]) = (
+    "jetbrains-mono",
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+);
+const MONO_BOLD_FACE: (&str, &[u8]) = (
+    "jetbrains-mono-bold",
+    include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
+);
 
 /// Family names for the styled body faces.
 pub const BOLD: &str = "body-bold";
@@ -202,9 +278,9 @@ pub fn trace_coverage(ctx: &Context) {
     });
 }
 
-/// Installs system fonts (when present) in front of egui's defaults and
-/// defines the styled families used by the editor.
-pub fn install(ctx: &Context) {
+/// Installs the fonts of `choice` in front of the fallback fonts and egui's
+/// defaults, and defines the styled families used by the editor.
+pub fn install(ctx: &Context, choice: FontChoice) {
     let mut defs = FontDefinitions::default();
     let base_prop = defs
         .families
@@ -228,25 +304,60 @@ pub fn install(ctx: &Context) {
         defs.font_data.insert(name.to_string(), Arc::new(data));
         Some(name.to_string())
     };
-    let regular = add("sys-regular", FACES.regular);
-    let bold = add("sys-bold", FACES.bold);
-    let italic = add("sys-italic", FACES.italic);
-    let bold_italic = add("sys-bold-italic", FACES.bold_italic);
-    let mono = add("sys-mono", FACES.mono);
-    let mono_bold = add("sys-mono-bold", FACES.mono_bold);
+    // the system body, code and symbols fonts are also the fallbacks of the
+    // built-in faces (the files are memory-mapped: unused glyphs take no RAM)
+    let sys_regular = add("sys-regular", FACES.regular);
+    let sys_mono = add("sys-mono", FACES.mono);
     let symbols = add("sys-symbols", FACES.symbols);
+    // inserted after the last `add` (both write to `defs`)
+    let mut bundled: Vec<(&str, &'static [u8])> = Vec::new();
+    let (regular, bold, italic, bold_italic, mono, mono_bold) = match choice {
+        FontChoice::System => (
+            sys_regular.clone(),
+            add("sys-bold", FACES.bold),
+            add("sys-italic", FACES.italic),
+            add("sys-bold-italic", FACES.bold_italic),
+            sys_mono.clone(),
+            add("sys-mono-bold", FACES.mono_bold),
+        ),
+        FontChoice::BuiltIn => {
+            let mut builtin = |face: (&'static str, &'static [u8])| -> Option<String> {
+                bundled.push(face);
+                Some(face.0.to_string())
+            };
+            (
+                builtin(INTER_REGULAR),
+                builtin(INTER_BOLD),
+                builtin(INTER_ITALIC),
+                builtin(INTER_BOLD_ITALIC),
+                builtin(MONO_REGULAR),
+                builtin(MONO_BOLD_FACE),
+            )
+        }
+    };
     let desktop: Vec<String> = desktop_fallbacks()
         .iter()
         .enumerate()
         .filter_map(|(i, (path, index))| add(&format!("desktop-{i}"), &[(path.as_str(), *index)]))
         .collect();
+    for (name, bytes) in bundled {
+        crate::trace::line("fonts", || format!("{name}: built-in"));
+        defs.font_data
+            .insert(name.to_string(), Arc::new(FontData::from_static(bytes)));
+    }
 
     // fallback chain shared by every family: the system symbols font, the
-    // code font (box lines), the desktop's own fonts, then egui's built-in
-    // fonts (emoji, extra coverage)
+    // code fonts (box lines), the desktop's own fonts, the system body font,
+    // then egui's built-in fonts (emoji, extra coverage)
     let chain = |first: Vec<Option<String>>, base: &Vec<String>| -> Vec<String> {
         let mut v: Vec<String> = first.into_iter().flatten().collect();
-        for f in symbols.iter().chain(mono.iter()).chain(desktop.iter()) {
+        for f in symbols
+            .iter()
+            .chain(mono.iter())
+            .chain(sys_mono.iter())
+            .chain(desktop.iter())
+            .chain(sys_regular.iter())
+        {
             if !v.contains(f) {
                 v.push(f.clone());
             }
@@ -290,20 +401,68 @@ mod tests {
     use eframe::egui::{FontId, RawInput};
 
     /// The symbols of the Omarchy check sample show with the fonts of
-    /// this machine (on Omarchy the body font has no box lines).
+    /// this machine (on Omarchy the body font has no box lines), with each
+    /// font choice.
     #[test]
     fn the_font_chains_have_the_sample_symbols() {
+        for choice in [FontChoice::BuiltIn, FontChoice::System] {
+            let ctx = Context::default();
+            install(&ctx, choice);
+            let mut out = ctx.run_ui(RawInput::default(), |_| {});
+            out.textures_delta.clear();
+            for family in [
+                FontFamily::Proportional,
+                FontFamily::Monospace,
+                FontFamily::Name(BOLD.into()),
+                FontFamily::Name(MONO_BOLD.into()),
+            ] {
+                let id = FontId::new(14.0, family.clone());
+                let missing: String = PROBE
+                    .chars()
+                    .filter(|&c| !ctx.fonts_mut(|f| f.has_glyph(&id, c)))
+                    .collect();
+                assert!(
+                    missing.is_empty(),
+                    "{choice:?} {family:?} lacks {missing:?}"
+                );
+            }
+        }
+    }
+
+    /// The built-in faces come first in their families.
+    #[test]
+    fn built_in_faces_lead_their_families() {
         let ctx = Context::default();
-        install(&ctx);
+        install(&ctx, FontChoice::BuiltIn);
         let mut out = ctx.run_ui(RawInput::default(), |_| {});
         out.textures_delta.clear();
-        for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            let id = FontId::new(14.0, family.clone());
-            let missing: String = PROBE
-                .chars()
-                .filter(|&c| !ctx.fonts_mut(|f| f.has_glyph(&id, c)))
-                .collect();
-            assert!(missing.is_empty(), "{family:?} lacks {missing:?}");
+        let first = |family: FontFamily| {
+            ctx.fonts_mut(|f| f.characters(&family).get(&'a').map(|v| v[0].clone()))
+        };
+        assert_eq!(
+            first(FontFamily::Proportional).as_deref(),
+            Some("inter-regular")
+        );
+        assert_eq!(
+            first(FontFamily::Monospace).as_deref(),
+            Some("jetbrains-mono")
+        );
+        assert_eq!(
+            first(FontFamily::Name(BOLD_ITALIC.into())).as_deref(),
+            Some("inter-bold-italic")
+        );
+        assert_eq!(
+            first(FontFamily::Name(MONO_BOLD.into())).as_deref(),
+            Some("jetbrains-mono-bold")
+        );
+    }
+
+    #[test]
+    fn the_setting_value_round_trips() {
+        for c in [FontChoice::BuiltIn, FontChoice::System] {
+            assert_eq!(FontChoice::from_key(c.key()), c);
+            assert_ne!(c.other(), c);
         }
+        assert_eq!(FontChoice::from_key(""), FontChoice::BuiltIn);
     }
 }
