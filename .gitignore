@@ -74,3 +74,6 @@ tarpaulin-report.html
 /.pytest_cache/
 /.mypy_cache/
 /.ruff_cache/
+
+# release output (packaging/*)
+/dist/

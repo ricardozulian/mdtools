@@ -1,0 +1,9 @@
+mdtools portable mode
+
+This file turns portable mode on. mdpad and mdperfect keep their settings,
+their config and their recovery snapshots in the folder "data" next to this
+file (data\mdpad, data\mdperfect). Nothing goes to your user folders.
+
+To move mdtools to a different computer, copy the whole folder.
+
+To use the normal user folders, delete this file.
