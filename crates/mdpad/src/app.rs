@@ -634,11 +634,11 @@ impl MdPad {
                 }
                 let font = format!("{} ♻", self.font.label());
                 let tip = format!(
-                    "Font: {} ({}).\nClick to cycle: {}, {}.",
+                    "Font: {}, {}.\nClick to cycle: {}, {}.",
                     self.font.faces(),
-                    self.font.name(),
-                    FontChoice::BuiltIn.faces(),
-                    FontChoice::System.faces()
+                    self.font.name().to_lowercase(),
+                    FontChoice::BuiltIn.label(),
+                    FontChoice::System.label()
                 );
                 if ui.small_button(font).on_hover_text(tip).clicked() {
                     self.command(&ctx, Cmd::Font);

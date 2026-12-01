@@ -42,8 +42,8 @@ impl FontChoice {
     /// The text and code fonts, for the menu, the tooltip and the message.
     pub fn faces(self) -> String {
         match self {
-            FontChoice::BuiltIn => "Inter + JetBrains Mono".into(),
-            FontChoice::System => format!("{} + {}", SYSTEM_NAMES.0, SYSTEM_NAMES.1),
+            FontChoice::BuiltIn => "Inter (code: JetBrains Mono)".into(),
+            FontChoice::System => format!("{} (code: {})", SYSTEM_NAMES.0, SYSTEM_NAMES.1),
         }
     }
 
