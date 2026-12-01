@@ -3,6 +3,30 @@
 Planned work that is not in the current release. Each item gives the
 decisions that are made and the decisions that are still open.
 
+## Release 1: delivery
+
+Decided (2026-12-01):
+
+- Downloads come from idadox.ai. GitHub comes later, after all else.
+- Keep the release chain as independent of third-party services as
+  possible. Build with local scripts on our own machines: the Windows
+  PC, the Mac, and Linux (Omarchy, or WSL with a container). No cloud CI.
+- No platform signing in release 1 (see "Later: code signing").
+- A `SHA256SUMS` file, signed with a GPG key that is for releases only.
+  The Windows PC collects the files of all three systems, writes
+  `SHA256SUMS` and signs it (`SHA256SUMS.asc`). The key stays on that PC
+  only. Its public key goes on idadox.ai.
+- License: MIT (`LICENSE`). The packages must also carry the font
+  licenses (OFL) and the licenses of the Rust crates.
+
+Open (decide one at a time):
+
+1. Windows installer: Inno Setup (.exe) or WiX (.msi); per-user install.
+2. One installer for both programs, or one for each program.
+3. Linux formats: AppImage, .deb, .rpm, tarball (AUR later, with GitHub).
+4. Portable versions: Windows zip with a portable mode (data next to the
+   exe), Linux AppImage; the macOS app already runs from any folder.
+
 ## Later: code signing and notarization
 
 Decided (2026-12-01): release 1 ships without platform signing. Add the
