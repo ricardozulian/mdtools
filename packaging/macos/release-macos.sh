@@ -146,8 +146,13 @@ cp "$STAGE/mdperfect" "$PKGROOT/usr/local/bin/"
 cp "$STAGE/LICENSE.txt" "$STAGE/THIRD-PARTY-LICENSES.txt" "$PKGROOT/usr/local/share/doc/mdperfect/"
 PKG="$DIST/mdperfect-$VERSION-macos-universal.pkg"
 rm -f "$PKG"
+# pkgbuild cannot write on the network share ("Cannot open BOM"): make
+# the package in a local folder, then copy it
+PKGTMP="$(mktemp -d "${TMPDIR:-/tmp}/mdtools-pkg.XXXXXX")"
 step "mdperfect .pkg" pkgbuild --root "$PKGROOT" --identifier ai.idadox.mdperfect \
-    --version "$VERSION" --install-location / "$PKG"
+    --version "$VERSION" --install-location / "$PKGTMP/mdperfect.pkg"
+step "copy the .pkg" cp "$PKGTMP/mdperfect.pkg" "$PKG"
+rm -rf "$PKGTMP"
 
 # ------------------------------------------------------------------ summary
 echo

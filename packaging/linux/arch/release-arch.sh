@@ -21,7 +21,14 @@ DIST="$ROOT/dist/$VERSION"
 PAD_TGZ="$DIST/mdpad-$VERSION-linux-x86_64.tar.gz"
 PERFECT_TGZ="$DIST/mdperfect-$VERSION-linux-x86_64.tar.gz"
 for f in "$PAD_TGZ" "$PERFECT_TGZ"; do
-    [ -f "$f" ] || { echo "ERROR: missing $f (run the Linux build first)"; exit 1; }
+    if [ ! -f "$f" ]; then
+        echo "ERROR: missing $f"
+        echo "The Arch packages are made from the Linux .tar.gz files. Make them first,"
+        echo "on the Windows PC:"
+        echo "    powershell -ExecutionPolicy Bypass -File packaging\\release.ps1"
+        echo "Then run this script again."
+        exit 1
+    fi
 done
 STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG="$DIST/release-arch-$STAMP.log"
