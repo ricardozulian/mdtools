@@ -1718,7 +1718,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "mdcore"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "libc",
@@ -1729,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "mdpad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "eframe",
@@ -1746,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "mdperfect"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "crossterm",

@@ -4,8 +4,12 @@ exclude = ["third_party"]
 resolver = "3"
 
 [workspace.package]
+# one version for all crates (the release version of mdtools)
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
+homepage = "https://idadox.ai"
+authors = ["Ricardo Amaral"]
 
 [workspace.dependencies]
 pulldown-cmark = { version = "0.13.4", default-features = false }
