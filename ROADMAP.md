@@ -28,10 +28,14 @@ Decided (2026-12-01):
   mdperfect; both on by default; mdperfect goes on the PATH). macOS,
   `mdpad.dmg` and a separate file for mdperfect (`.pkg` or `.tar.gz`, to
   `/usr/local/bin`). Linux, separate packages `mdpad` and `mdperfect`.
+- Linux formats: AppImage (mdpad), `.tar.gz` (both; mdperfect as a
+  static musl binary), `.deb` (`cargo-deb`), `.rpm`
+  (`cargo-generate-rpm`) and an Arch package (`.pkg.tar.zst`, built with
+  `makepkg` on the Omarchy machine). The AUR comes later, with GitHub.
+  No Flatpak for now: its sandbox breaks the clipboard keeper.
 
 Open (decide one at a time):
 
-3. Linux formats: AppImage, .deb, .rpm, tarball (AUR later, with GitHub).
 4. Portable versions: Windows zip with a portable mode (data next to the
    exe), Linux AppImage; the macOS app already runs from any folder.
 
