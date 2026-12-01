@@ -18,10 +18,11 @@ Decided (2026-12-01):
   only. Its public key goes on idadox.ai.
 - License: MIT (`LICENSE`). The packages must also carry the font
   licenses (OFL) and the licenses of the Rust crates.
+- Windows installer: Inno Setup (.exe), per-user install (no admin
+  rights). An MSI (WiX) can come later, if companies ask for it.
 
 Open (decide one at a time):
 
-1. Windows installer: Inno Setup (.exe) or WiX (.msi); per-user install.
 2. One installer for both programs, or one for each program.
 3. Linux formats: AppImage, .deb, .rpm, tarball (AUR later, with GitHub).
 4. Portable versions: Windows zip with a portable mode (data next to the
