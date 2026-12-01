@@ -29,7 +29,7 @@ done
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 1
-MAINTAINER="${MDTOOLS_MAINTAINER:-Ricardo Amaral <releases@idadox.ai>}"
+MAINTAINER="${MDTOOLS_MAINTAINER:-Ricardo Amaral <releases@humans.idadox.ai>}"
 HOMEPAGE="https://idadox.ai"
 REL=1
 MUSL=x86_64-unknown-linux-musl

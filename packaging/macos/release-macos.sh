@@ -65,11 +65,14 @@ echo "output:  $DIST"
 echo "target:  $CARGO_TARGET_DIR"
 
 # ------------------------------------------------------------------ checks
-if [ "$ALLOW_DIRTY" = 0 ] && [ -n "$(git -c safe.directory="$ROOT" status --porcelain)" ]; then
-    git -c safe.directory="$ROOT" status --short
+# The project is on the Windows share: the files have CRLF line ends and
+# no mode bits. Compare as the Windows git does, else all files look changed.
+GIT=(git -c safe.directory="$ROOT" -c core.autocrlf=true -c core.fileMode=false)
+if [ "$ALLOW_DIRTY" = 0 ] && [ -n "$("${GIT[@]}" status --porcelain)" ]; then
+    "${GIT[@]}" status --short
     stop "uncommitted changes (use --allow-dirty for a test build)"
 fi
-git -c safe.directory="$ROOT" log -1 --format='%h %ad %s' --date=iso
+"${GIT[@]}" log -1 --format='%h %ad %s' --date=iso
 rustc --version
 # the two Rust targets of a universal binary; the first run adds them
 for t in $TARGETS; do

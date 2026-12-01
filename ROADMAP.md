@@ -39,13 +39,14 @@ Decided (2026-12-01):
   zip has the file. On Linux, the AppImage (with a
   `mdpad.AppImage.home` folder) and the tarballs. No portable form on
   macOS: the app already runs from any folder.
+- Contact address: `releases@humans.idadox.ai`. It is the maintainer in
+  the Linux packages (`Ricardo Amaral <releases@humans.idadox.ai>`;
+  `MDTOOLS_MAINTAINER` changes it) and the address of the GPG release key.
 
 The scripts are in `packaging/` (see BUILDING.md, "Release builds").
 
 Open:
 
-- The maintainer address in the Linux packages: the scripts use
-  `Ricardo Amaral <releases@idadox.ai>` (`MDTOOLS_MAINTAINER` changes it).
 - `.github/workflows/release*.yml` are from before the shared version
   (tags `mdpad-v*`). Update them when the project goes to GitHub.
 

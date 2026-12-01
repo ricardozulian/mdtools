@@ -5,7 +5,7 @@
 #     powershell -ExecutionPolicy Bypass -File packaging\sign-release.ps1
 # Options:
 #     -Version 0.2.0               another version folder (default: the workspace version)
-#     -Key releases@idadox.ai      the GPG key to sign with
+#     -Key releases@humans.idadox.ai  the GPG key to sign with
 #     -NoSign                      write SHA256SUMS only
 #
 # A user checks a download with:
@@ -13,7 +13,7 @@
 #     sha256sum --ignore-missing -c SHA256SUMS
 # The script works with Windows PowerShell 5.1.
 
-param([string]$Version, [string]$Key = 'releases@idadox.ai', [switch]$NoSign)
+param([string]$Version, [string]$Key = 'releases@humans.idadox.ai', [switch]$NoSign)
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
