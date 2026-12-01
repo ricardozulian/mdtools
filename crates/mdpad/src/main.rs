@@ -21,6 +21,14 @@ mod widget;
 
 use std::path::PathBuf;
 
+/// The folder of mdpad's settings and recovery snapshots: `data/mdpad`
+/// next to the program in portable mode, else eframe's folder.
+pub(crate) fn storage_dir() -> Option<PathBuf> {
+    mdcore::portable::mode()
+        .dir("mdpad")
+        .or_else(|| eframe::storage_dir("mdpad"))
+}
+
 fn main() -> eframe::Result {
     // the keeper process of the last copy (see mdcore::clipkeep)
     if mdcore::clipkeep::requested() {
@@ -44,6 +52,10 @@ fn main() -> eframe::Result {
         // (`sysclip::clipboard_keys`): egui-winit's clipboard read gets no
         // text on some Wayland desktops (Omarchy), and then it drops the key
         clipboard_shortcuts: false,
+        // portable mode: data/mdpad next to the program (a file path)
+        persistence_path: mdcore::portable::mode()
+            .dir("mdpad")
+            .map(|d| d.join("app.ron")),
         ..Default::default()
     };
     eframe::run_native(

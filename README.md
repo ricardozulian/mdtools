@@ -208,8 +208,9 @@ copies something or when you log out. It writes no files.
 
 ## Install
 
-Grab a binary from [Releases](../../releases) — there is nothing else to
-install. Or build from source:
+Download the installer, the packages or the portable version from
+[idadox.ai](https://idadox.ai) — there is nothing else to install. Or
+build from source:
 
 ```sh
 cargo build --release -p mdperfect   # ~1 MB binary in target/release
@@ -218,10 +219,22 @@ cargo build --release -p mdperfect   # ~1 MB binary in target/release
 Full from-scratch instructions (toolchain setup and system-wide install
 for Windows, macOS and Linux) are in [BUILDING.md](BUILDING.md).
 
+### Portable mode
+
+Put a file `portable.txt` next to `mdpad` or `mdperfect` (the Windows
+portable zip has one). The program then keeps its settings, config and
+recovery snapshots in a `data` folder next to it (`data/mdpad`,
+`data/mdperfect`), not in your user folders. If that folder cannot be
+written, the program uses the normal folders and shows a message. The
+Linux AppImage has its own form: a folder `mdpad.AppImage.home` next to
+the AppImage keeps mdpad's data.
+
 ## Version and compatibility
 
-- This is the initial `0.1.0` release. Behavior, shortcuts, configuration,
-  and formatted-view editing rules may change in later `0.x` releases.
+- This is the `0.2.0` beta, the first release of mdpad and mdperfect as
+  one project with one version number (see [CHANGELOG.md](CHANGELOG.md)).
+  Behavior, shortcuts, configuration, and formatted-view editing rules may
+  change in later `0.x` releases.
 - Building requires Rust 1.88 or newer because the project uses Rust 2024.
   The checked-in `Cargo.lock` fixes the dependency versions used by this
   release.

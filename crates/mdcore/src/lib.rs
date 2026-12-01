@@ -20,6 +20,8 @@ pub mod geometry;
 pub mod history;
 /// Markdown parsing, highlighting, cell layout and YAML support.
 pub mod md;
+/// Portable mode: the data next to the program (`portable.txt`).
+pub mod portable;
 /// Crash recovery: periodic snapshots of unsaved work.
 pub mod recovery;
 /// Geometry conformance suite for the editing rules (feature `testkit`).

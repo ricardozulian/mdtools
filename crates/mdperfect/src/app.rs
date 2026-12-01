@@ -88,7 +88,10 @@ impl App {
         let dir = if cfg!(test) {
             None
         } else {
-            dirs::data_dir().map(|d| d.join("mdperfect").join("recovery"))
+            match mdcore::portable::mode().dir("mdperfect") {
+                Some(d) => Some(d.join("recovery")),
+                None => dirs::data_dir().map(|d| d.join("mdperfect").join("recovery")),
+            }
         };
         let recovery = Recovery::new(dir);
         let mut orphans = recovery.find_orphans();
@@ -115,6 +118,9 @@ impl App {
             started: Instant::now(),
         };
         app.clipboard.keep = cfg.keep_clipboard.unwrap_or(true);
+        if let Some(msg) = mdcore::portable::mode().message() {
+            app.set_status(msg);
+        }
         app.offer_next_orphan();
         Ok(app)
     }

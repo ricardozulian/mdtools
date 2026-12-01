@@ -130,7 +130,7 @@ fn recovery_dir() -> Option<PathBuf> {
     if cfg!(test) {
         None
     } else {
-        eframe::storage_dir("mdpad").map(|d| d.join("recovery"))
+        crate::storage_dir().map(|d| d.join("recovery"))
     }
 }
 
@@ -214,6 +214,9 @@ impl MdPad {
         app.orphans = app.recovery.find_orphans();
         if let Ok(size) = get("font_size").parse::<f32>() {
             app.font_size = size.clamp(9.0, 32.0);
+        }
+        if let Some(msg) = mdcore::portable::mode().message() {
+            app.say(msg);
         }
         if let Some(p) = path {
             match Editor::open_or_new(Some(p)) {

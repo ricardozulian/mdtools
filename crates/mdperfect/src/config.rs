@@ -18,7 +18,12 @@ pub struct Config {
 }
 
 fn config_path() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("mdperfect").join("config.toml"))
+    // portable mode: data/mdperfect next to the program
+    let dir = match mdcore::portable::mode().dir("mdperfect") {
+        Some(d) => d,
+        None => dirs::config_dir()?.join("mdperfect"),
+    };
+    Some(dir.join("config.toml"))
 }
 
 /// Loads configuration, falling back to defaults on any error.
