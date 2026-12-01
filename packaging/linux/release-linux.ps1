@@ -33,10 +33,14 @@ if (-not (Test-Docker)) {
     if (-not (Test-Docker)) { Write-Host 'ERROR: Docker does not run. Start Docker Desktop.'; exit 1 }
 }
 
-docker image inspect $Image 2>$null | Out-Null
-if ($Rebuild -or $LASTEXITCODE -ne 0) {
-    Write-Host "---- build the image $Image (one time)"
-    docker build -t $Image (Join-Path $Root 'packaging\linux')
+# the image carries the hash of its Dockerfile: a changed Dockerfile
+# builds the image again (Docker keeps the layers that did not change)
+$Dockerfile = Join-Path $Root 'packaging\linux\Dockerfile'
+$Hash = (Get-FileHash -Algorithm SHA256 $Dockerfile).Hash.ToLower()
+$have = docker image inspect --format '{{index .Config.Labels "mdtools.dockerfile"}}' $Image 2>$null
+if ($Rebuild -or $LASTEXITCODE -ne 0 -or "$have".Trim() -ne $Hash) {
+    Write-Host "---- build the image $Image"
+    docker build --label "mdtools.dockerfile=$Hash" -t $Image (Join-Path $Root 'packaging\linux')
     if ($LASTEXITCODE -ne 0) { Write-Host 'ERROR: the image build failed'; exit 1 }
 }
 

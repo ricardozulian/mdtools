@@ -34,6 +34,13 @@ RUN curl -fsSL -o /usr/local/bin/appimagetool \
       https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 \
  && sha256sum /usr/local/bin/appimagetool /opt/appimage-runtime-x86_64 > /opt/appimage-tools.sha256
 
+# fonts for the mdpad tests: the symbols (arrows, box lines, U+25A6) must
+# come from a system font, as on a desktop. Not in the packages.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      fontconfig fonts-dejavu-core fonts-freefont-ttf \
+ && rm -rf /var/lib/apt/lists/*
+
 # the project is mounted at /src, the build output in a volume at /target
 ENV CARGO_TARGET_DIR=/target
 WORKDIR /src
