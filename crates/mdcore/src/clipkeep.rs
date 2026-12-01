@@ -76,7 +76,12 @@ mod imp {
         if now.as_deref() != Some(plain) {
             return "keep: the clipboard has another copy now".into();
         }
-        let exe = match std::env::current_exe() {
+        // in an AppImage, the program runs from a mount that ends with the
+        // program: the keeper starts the AppImage file again (its own mount)
+        let appimage = std::env::var_os("APPIMAGE")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_file());
+        let exe = match appimage.map_or_else(std::env::current_exe, Ok) {
             Ok(p) => p,
             Err(e) => return format!("keep: no executable path ({e})"),
         };
