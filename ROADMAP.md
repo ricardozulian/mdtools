@@ -20,10 +20,17 @@ Decided (2026-12-01):
   licenses (OFL) and the licenses of the Rust crates.
 - Windows installer: Inno Setup (.exe), per-user install (no admin
   rights). An MSI (WiX) can come later, if companies ask for it.
+- One shared version for mdcore, mdpad and mdperfect (one
+  `[workspace.package] version`). The first published release is a beta:
+  0.2.0 for all crates (today mdpad and mdcore are 0.1.0, mdperfect is
+  0.1.1).
+- Files: Windows, one "mdtools" installer with two components (mdpad,
+  mdperfect; both on by default; mdperfect goes on the PATH). macOS,
+  `mdpad.dmg` and a separate file for mdperfect (`.pkg` or `.tar.gz`, to
+  `/usr/local/bin`). Linux, separate packages `mdpad` and `mdperfect`.
 
 Open (decide one at a time):
 
-2. One installer for both programs, or one for each program.
 3. Linux formats: AppImage, .deb, .rpm, tarball (AUR later, with GitHub).
 4. Portable versions: Windows zip with a portable mode (data next to the
    exe), Linux AppImage; the macOS app already runs from any folder.
