@@ -18,8 +18,20 @@ $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Image = 'mdtools-build:22.04'
 
-docker version --format '{{.Server.Os}}' 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) { Write-Host 'ERROR: Docker does not run. Start Docker Desktop.'; exit 1 }
+function Test-Docker {
+    docker version --format '{{.Server.Os}}' 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+if (-not (Test-Docker)) {
+    # start Docker Desktop and wait for it (3 minutes at most)
+    $desktop = "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
+    if (-not (Test-Path $desktop)) { Write-Host 'ERROR: Docker Desktop is not installed.'; exit 1 }
+    Write-Host '---- start Docker Desktop'
+    Start-Process $desktop
+    $until = (Get-Date).AddMinutes(3)
+    while (-not (Test-Docker) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 5 }
+    if (-not (Test-Docker)) { Write-Host 'ERROR: Docker does not run. Start Docker Desktop.'; exit 1 }
+}
 
 docker image inspect $Image 2>$null | Out-Null
 if ($Rebuild -or $LASTEXITCODE -ne 0) {

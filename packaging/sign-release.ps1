@@ -74,11 +74,22 @@ $ErrorActionPreference = 'Continue'
 & $Gpg --list-secret-keys $Key *> $null
 if ($LASTEXITCODE -ne 0) {
     Write-Host ''
-    Write-Host "ERROR: there is no secret GPG key for $Key on this PC."
-    Write-Host 'Make it one time (gpg asks for a passphrase; keep it safe):'
-    Write-Host "    & '$Gpg' --quick-gen-key 'mdtools releases <$Key>' ed25519 sign 5y"
-    Write-Host 'Then run this script again. SHA256SUMS is already written.'
-    exit 1
+    Write-Host "There is no GPG release key for $Key on this PC."
+    $answer = Read-Host 'Make it now? gpg asks for a passphrase in a window (y/n)'
+    if ($answer -notmatch '^[yYsS]') {
+        Write-Host 'Not signed. SHA256SUMS is written. Run this script again to sign.'
+        exit 1
+    }
+    & $Gpg --quick-gen-key "mdtools releases <$Key>" ed25519 sign 5y
+    if ($LASTEXITCODE -ne 0) { Write-Host 'ERROR: gpg could not make the key'; exit 1 }
+    $backup = Join-Path $env:USERPROFILE 'mdtools-release-key-SECRET.asc'
+    & $Gpg --armor --export-secret-keys --output $backup $Key
+    Write-Host ''
+    Write-Host 'The key is made. A backup copy of the SECRET key is in:'
+    Write-Host "    $backup"
+    Write-Host 'Move this file to a safe place that is not this PC (a USB stick),'
+    Write-Host 'then delete it here. It is protected by the passphrase only.'
+    Write-Host ''
 }
 
 $Asc = "$Sums.asc"

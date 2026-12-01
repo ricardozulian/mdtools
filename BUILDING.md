@@ -247,6 +247,17 @@ service. All crates share one version (`[workspace.package] version` in
 stops when the working tree has uncommitted changes (`--allow-dirty` /
 `-AllowDirty` for a test build).
 
+On the Windows PC, one script does the Windows steps, the Linux steps
+and the signature:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\release.ps1
+```
+
+It signs only when the macOS and Arch files are in `dist/<version>/`
+too. Else it shows the commands for the Mac and Omarchy; after them,
+run it again with `-SignOnly`. The steps one by one:
+
 | Machine | Command | Files |
 |---|---|---|
 | Windows | `powershell -ExecutionPolicy Bypass -File packaging\windows\release-windows.ps1` | Inno Setup installer, portable zip |
@@ -255,13 +266,14 @@ stops when the working tree has uncommitted changes (`--allow-dirty` /
 | Mac | `bash packaging/macos/release-macos.sh` | `mdpad.dmg`, mdperfect `.pkg` and `.tar.gz` (universal) |
 | Windows, last | `powershell -ExecutionPolicy Bypass -File packaging\sign-release.ps1` | `SHA256SUMS`, `SHA256SUMS.asc` (GPG) |
 
-Tools: Inno Setup 6 on Windows (`winget install JRSoftware.InnoSetup`);
-Docker Desktop for the Linux container (`packaging/linux/Dockerfile`;
-the first run builds the image); on the Mac, the Xcode command line tools
-and rustup (the script adds the two Apple targets on the first run); a
-GPG key for releases on the Windows PC (`sign-release.ps1` shows the
-command that makes it, if the key is missing); Python 3
-everywhere for `packaging/licenses.py`, which writes
+Tools: the scripts get most of them on the first run. Windows:
+Inno Setup 6 (the script installs it with winget). Linux: Docker
+Desktop (the script starts it and builds the image from
+`packaging/linux/Dockerfile`). Mac: the Xcode command line tools and
+rustup (the script adds the two Apple targets). Signature: the GPG of
+Git for Windows (the first signature makes the release key, after a
+question, and writes a backup of the secret key). Python 3 everywhere
+for `packaging/licenses.py`, which writes
 `THIRD-PARTY-LICENSES.txt` from `cargo metadata`.
 
 Release 0.2.0 has no platform signing (see `ROADMAP.md`): the macOS app

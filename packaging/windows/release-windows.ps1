@@ -12,7 +12,8 @@
 #     release-windows-<time>.log
 #
 # Needs: the Rust GNU toolchain (see BUILDING.md), Python 3 (for the
-# license list), and Inno Setup 6 (ISCC.exe) for the installer.
+# license list), and Inno Setup 6 (ISCC.exe) for the installer. If Inno
+# Setup is missing, the script installs it with winget (first run only).
 # The script works with Windows PowerShell 5.1. No signing (see ROADMAP.md).
 
 param([switch]$SkipTests, [switch]$AllowDirty)
@@ -85,12 +86,33 @@ if ($dirty -and -not $AllowDirty) {
 $Python = (Get-Command python -ErrorAction SilentlyContinue).Source
 if (-not $Python) { $Python = (Get-Command py -ErrorAction SilentlyContinue).Source }
 if (-not $Python) { Stop-Release 'Python 3 is necessary for the license list.' }
-$Iscc = @(
-    (Get-Command iscc -ErrorAction SilentlyContinue).Source,
-    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
-    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
-) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+function Find-Iscc {
+    @(
+        (Get-Command iscc -ErrorAction SilentlyContinue).Source,
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+        "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+$Iscc = Find-Iscc
+if (-not $Iscc) {
+    # the first run installs Inno Setup 6 (jrsoftware.org, about 5 MB):
+    # for this user first (no admin rights), else for all users
+    # winget runs directly in the window (not in the log), so that its
+    # questions show
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Log ''
+        Write-Log '---- install Inno Setup 6 (winget, for this user)'
+        winget install --id JRSoftware.InnoSetup -e --scope user
+        $Iscc = Find-Iscc
+        if (-not $Iscc) {
+            Write-Log '---- install Inno Setup 6 (winget, for all users)'
+            winget install --id JRSoftware.InnoSetup -e
+            $Iscc = Find-Iscc
+        }
+        if ($Iscc) { Write-Log "Inno Setup: $Iscc" }
+    }
+}
 if (-not $Iscc) {
     Write-Log 'WARNING: Inno Setup 6 (ISCC.exe) not found: no installer, only the portable zip.'
     Write-Log '         Install it with: winget install JRSoftware.InnoSetup'
