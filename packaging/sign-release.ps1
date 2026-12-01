@@ -47,8 +47,15 @@ Write-Host "SHA256SUMS: $($files.Count) files"
 $lines | ForEach-Object { Write-Host "  $_" }
 
 # which platforms are there (a reminder, not a stop)
-foreach ($p in @('windows', 'macos', 'linux')) {
-    if (-not ($files | Where-Object { $_.Name -like "*$p*" })) {
+$expected = @{
+    'windows' = @('*windows*')
+    'macos'   = @('*macos*')
+    'linux'   = @('*linux*', '*.deb', '*.rpm')
+    'arch'    = @('*.pkg.tar.zst')
+}
+foreach ($p in $expected.Keys) {
+    $patterns = $expected[$p]
+    if (-not ($files | Where-Object { $n = $_.Name; $patterns | Where-Object { $n -like $_ } })) {
         Write-Host "NOTE: no $p files in $Dist"
     }
 }

@@ -1,0 +1,21 @@
+mdperfect for Linux: install from this archive
+
+mdperfect is one static binary. It runs on any x86-64 Linux.
+
+Install for your user only:
+
+    install -Dm755 mdperfect ~/.local/bin/mdperfect
+
+Install for all users:
+
+    sudo install -Dm755 mdperfect /usr/local/bin/mdperfect
+
+Then start it:
+
+    mdperfect notes.md
+
+Portable mode: put a file portable.txt next to the mdperfect binary. Then
+mdperfect keeps its config and recovery snapshots in a folder "data" next
+to it.
+
+The packages (.deb, .rpm, Arch) are at idadox.ai too.

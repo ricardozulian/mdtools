@@ -235,11 +235,35 @@ OpenGL (ES) 3 drivers. File dialogs use the XDG desktop
 portal (`xdg-desktop-portal`), which desktop environments install by
 default.
 
-Releases (tag `mdpad-vX.Y.Z`) build a Windows zip, a universal macOS
-`.dmg` (ad-hoc signed, not notarized: open it the first time with right
-click, Open) and a Linux tarball plus AppImage. The icon comes from
-`packaging/make_icon.ps1` (Windows PowerShell), which writes
-`assets/mdpad.png` and `crates/mdpad/assets/mdpad.ico` / `icon-64.rgba`.
+The icon comes from `packaging/make_icon.ps1` (Windows PowerShell), which
+writes `assets/mdpad.png` and `crates/mdpad/assets/mdpad.ico` /
+`icon-64.rgba`.
+
+## Release builds
+
+Releases are built with local scripts on our own machines, with no cloud
+service. All crates share one version (`[workspace.package] version` in
+`Cargo.toml`). Each script writes its files to `dist/<version>/` and
+stops when the working tree has uncommitted changes (`--allow-dirty` /
+`-AllowDirty` for a test build).
+
+| Machine | Command | Files |
+|---|---|---|
+| Windows | `powershell -ExecutionPolicy Bypass -File packaging\windows\release-windows.ps1` | Inno Setup installer, portable zip |
+| Windows + Docker | `powershell -ExecutionPolicy Bypass -File packaging\linux\release-linux.ps1` | AppImage, `.tar.gz`, `.deb`, `.rpm` (built in Ubuntu 22.04: glibc 2.35) |
+| Arch (Omarchy) | `bash packaging/linux/arch/release-arch.sh` | `.pkg.tar.zst` (from the Linux `.tar.gz` files) |
+| Mac | `bash packaging/macos/release-macos.sh` | `mdpad.dmg`, mdperfect `.pkg` and `.tar.gz` (universal) |
+| Windows, last | `powershell -ExecutionPolicy Bypass -File packaging\sign-release.ps1` | `SHA256SUMS`, `SHA256SUMS.asc` (GPG) |
+
+Tools: Inno Setup 6 on Windows (`winget install JRSoftware.InnoSetup`);
+Docker Desktop for the Linux container (`packaging/linux/Dockerfile`;
+the first run builds the image); on the Mac, the Xcode command line tools
+and `rustup target add aarch64-apple-darwin x86_64-apple-darwin`; Python 3
+everywhere for `packaging/licenses.py`, which writes
+`THIRD-PARTY-LICENSES.txt` from `cargo metadata`.
+
+Release 0.2.0 has no platform signing (see `ROADMAP.md`): the macOS app
+has an ad-hoc signature only, and the Windows installer is unsigned.
 
 ## Updating and uninstalling
 

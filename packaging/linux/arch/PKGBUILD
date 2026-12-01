@@ -1,0 +1,41 @@
+# Arch packages of mdtools (mdpad and mdperfect), made from the Linux
+# release archives. packaging/linux/arch/release-arch.sh fills in the
+# version and the checksums and runs makepkg; do not use this file alone.
+
+pkgbase=mdtools
+pkgname=(mdpad mdperfect)
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Markdown editors: mdpad (graphical) and mdperfect (terminal)"
+arch=(x86_64)
+url="https://idadox.ai"
+license=(MIT)
+options=(!strip !debug)
+source=("mdpad-$pkgver-linux-x86_64.tar.gz"
+        "mdperfect-$pkgver-linux-x86_64.tar.gz")
+sha256sums=(@SUM_MDPAD@
+            @SUM_MDPERFECT@)
+
+package_mdpad() {
+    pkgdesc="Markdown editor with a WYSIWYG view"
+    depends=(glibc gcc-libs)
+    optdepends=('libxkbcommon: keyboard input'
+                'wayland: Wayland sessions'
+                'libglvnd: OpenGL'
+                'xdg-desktop-portal: file dialogs')
+    cd "mdpad-$pkgver"
+    install -Dm755 mdpad "$pkgdir/usr/bin/mdpad"
+    install -Dm644 mdpad.desktop "$pkgdir/usr/share/applications/mdpad.desktop"
+    install -Dm644 mdpad.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/mdpad.png"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/mdpad/LICENSE"
+    install -Dm644 THIRD-PARTY-LICENSES.txt "$pkgdir/usr/share/licenses/mdpad/THIRD-PARTY-LICENSES.txt"
+}
+
+package_mdperfect() {
+    pkgdesc="Markdown editor for the terminal, in a DOS style"
+    depends=()
+    cd "mdperfect-$pkgver"
+    install -Dm755 mdperfect "$pkgdir/usr/bin/mdperfect"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/mdperfect/LICENSE"
+    install -Dm644 THIRD-PARTY-LICENSES.txt "$pkgdir/usr/share/licenses/mdperfect/THIRD-PARTY-LICENSES.txt"
+}

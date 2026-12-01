@@ -1,0 +1,39 @@
+# Runs the Linux release build in the Docker build container (Ubuntu 22.04)
+# from Windows (Docker Desktop with Linux containers).
+#
+#     powershell -ExecutionPolicy Bypass -File packaging\linux\release-linux.ps1
+# Options:
+#     -SkipTests    do not run "cargo test" first
+#     -AllowDirty   build with uncommitted changes (a test build only)
+#     -Rebuild      build the image again (new Rust, new AppImage tools)
+#
+# The first run builds the image mdtools-build:22.04 (downloads). The
+# volumes mdtools-cargo (crates) and mdtools-target (build output) keep
+# the downloads and the builds for the next runs.
+# The script works with Windows PowerShell 5.1.
+
+param([switch]$SkipTests, [switch]$AllowDirty, [switch]$Rebuild)
+
+$ErrorActionPreference = 'Continue'
+$Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$Image = 'mdtools-build:22.04'
+
+docker version --format '{{.Server.Os}}' 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host 'ERROR: Docker does not run. Start Docker Desktop.'; exit 1 }
+
+docker image inspect $Image 2>$null | Out-Null
+if ($Rebuild -or $LASTEXITCODE -ne 0) {
+    Write-Host "---- build the image $Image (one time)"
+    docker build -t $Image (Join-Path $Root 'packaging\linux')
+    if ($LASTEXITCODE -ne 0) { Write-Host 'ERROR: the image build failed'; exit 1 }
+}
+
+$opts = @()
+if ($SkipTests) { $opts += '--skip-tests' }
+if ($AllowDirty) { $opts += '--allow-dirty' }
+docker run --rm `
+    -v "${Root}:/src" `
+    -v mdtools-cargo:/opt/cargo/registry `
+    -v mdtools-target:/target `
+    $Image bash /src/packaging/linux/release-linux.sh @opts
+exit $LASTEXITCODE

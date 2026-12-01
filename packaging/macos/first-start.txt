@@ -1,0 +1,21 @@
+mdpad for macOS: the first start
+
+1. Drag mdpad to the Applications folder.
+2. Open mdpad from Applications.
+
+This beta of mdpad has no Apple notarization yet. Thus, at the first
+start, macOS says that it cannot check mdpad for malicious software. If
+that occurs:
+
+1. Click Done (or OK) in the message.
+2. Open System Settings > Privacy & Security.
+3. Scroll down to Security. Find the line about mdpad and click Open
+   Anyway.
+4. Type your password or use Touch ID, then click Open.
+
+After that, mdpad opens normally.
+
+To check the download, compare its SHA-256 checksum with the file
+SHA256SUMS at idadox.ai:
+
+    shasum -a 256 mdpad-*.dmg

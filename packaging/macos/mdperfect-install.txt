@@ -1,0 +1,20 @@
+mdperfect for macOS: install
+
+mdperfect is one file. It runs on Apple silicon and Intel Macs.
+
+Install it for all users (in Terminal, in this folder):
+
+    sudo install -m 755 mdperfect /usr/local/bin/
+
+This beta has no Apple notarization yet. If you downloaded this archive
+with a web browser, macOS can stop mdperfect at the first start. Remove
+the download mark one time:
+
+    xattr -d com.apple.quarantine /usr/local/bin/mdperfect
+
+Then start it:
+
+    mdperfect notes.md
+
+In Terminal.app, set Settings > Profiles > Keyboard > "Use Option as Meta
+key" so that Option+letter opens the menus. Else, use F10.

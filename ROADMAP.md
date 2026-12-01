@@ -34,10 +34,20 @@ Decided (2026-12-01):
   `makepkg` on the Omarchy machine). The AUR comes later, with GitHub.
   No Flatpak for now: its sandbox breaks the clipboard keeper.
 
-Open (decide one at a time):
+- Portable versions: a file `portable.txt` next to the program keeps the
+  data in `data/` next to it (`mdcore::portable`). The Windows portable
+  zip has the file. On Linux, the AppImage (with a
+  `mdpad.AppImage.home` folder) and the tarballs. No portable form on
+  macOS: the app already runs from any folder.
 
-4. Portable versions: Windows zip with a portable mode (data next to the
-   exe), Linux AppImage; the macOS app already runs from any folder.
+The scripts are in `packaging/` (see BUILDING.md, "Release builds").
+
+Open:
+
+- The maintainer address in the Linux packages: the scripts use
+  `Ricardo Amaral <releases@idadox.ai>` (`MDTOOLS_MAINTAINER` changes it).
+- `.github/workflows/release*.yml` are from before the shared version
+  (tags `mdpad-v*`). Update them when the project goes to GitHub.
 
 ## Later: code signing and notarization
 

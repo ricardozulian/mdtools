@@ -1,0 +1,22 @@
+mdpad for Linux: install from this archive
+
+mdpad needs glibc 2.35 or later (2022 and later distributions), a
+desktop session with X11 or Wayland, and OpenGL. File dialogs use
+xdg-desktop-portal.
+
+Install for your user only:
+
+    install -Dm755 mdpad ~/.local/bin/mdpad
+    install -Dm644 mdpad.desktop ~/.local/share/applications/mdpad.desktop
+    install -Dm644 mdpad.png ~/.local/share/icons/hicolor/256x256/apps/mdpad.png
+
+Install for all users:
+
+    sudo install -Dm755 mdpad /usr/local/bin/mdpad
+    sudo install -Dm644 mdpad.desktop /usr/local/share/applications/mdpad.desktop
+    sudo install -Dm644 mdpad.png /usr/local/share/icons/hicolor/256x256/apps/mdpad.png
+
+Portable mode: put a file portable.txt next to the mdpad binary. Then mdpad
+keeps its settings in a folder "data" next to it.
+
+The packages (.deb, .rpm, Arch) and the AppImage are at idadox.ai too.

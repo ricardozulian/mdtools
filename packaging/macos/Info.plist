@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>mdpad</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.mdpad.editor</string>
+    <string>ai.idadox.mdpad</string>
     <key>CFBundleExecutable</key>
     <string>mdpad</string>
     <key>CFBundleIconFile</key>
