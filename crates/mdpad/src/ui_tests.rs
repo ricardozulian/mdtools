@@ -282,3 +282,44 @@ fn ctrl_v_with_an_empty_clipboard_does_nothing() {
     // plain "b" before "a" (the caret is at 0), not the "# b" of the HTML
     assert_eq!(text(&h), "ba");
 }
+
+/// Every galley that the views keep matches the fonts in use. A galley
+/// laid out with the old fonts draws wrong glyphs from the new atlas.
+fn assert_galleys_match_the_fonts(h: &Harness<'static, MdPad>) {
+    use crate::page::PageView;
+    let uv = |g: &egui::Galley| -> Vec<_> {
+        g.rows
+            .iter()
+            .flat_map(|r| r.glyphs.iter().map(|x| x.uv_rect))
+            .collect()
+    };
+    let st = h.state();
+    let views: [&dyn PageView; 2] = [&st.markup, &st.formatted];
+    let mut n = 0;
+    for v in views {
+        for g in v.cached_galleys() {
+            let fresh = h.ctx.fonts_mut(|f| f.layout_job((*g.job).clone()));
+            assert_eq!(uv(&g), uv(&fresh), "stale glyphs in {:?}", g.job.text);
+            n += 1;
+        }
+    }
+    assert!(n > 0, "no galleys to check");
+}
+
+#[test]
+fn the_font_button_cycles_and_the_text_uses_the_new_fonts() {
+    use crate::fonts::FontChoice;
+    let mut h = mdpad("# Title\n\nSome **bold** and *italic* text.\n\n```\ncode\n```\n");
+    assert_galleys_match_the_fonts(&h);
+    for view in [ViewMode::Markup, ViewMode::Formatted] {
+        h.state_mut().ed.view = view;
+        frames(&mut h);
+        for _ in 0..2 {
+            let now = h.state().font;
+            click(&mut h, &format!("{} ♻", now.label()));
+            assert_eq!(h.state().font, now.other());
+            assert_galleys_match_the_fonts(&h);
+        }
+    }
+    assert_eq!(h.state().font, FontChoice::BuiltIn);
+}

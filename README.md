@@ -70,7 +70,8 @@ editing rules as mdperfect:
   dialogs, drag-and-drop, light and dark themes, zoom.
 - Built-in fonts, the same on every system: Inter for text and JetBrains
   Mono for code (SIL Open Font License 1.1, in `crates/mdpad/assets/fonts`).
-  View → Font switches to the system's own fonts.
+  The font button in the status bar (or View → Cycle Font) switches to
+  the system's own fonts and back.
 - Crash recovery: unsaved changes are snapshotted every 30 seconds and
   offered back if mdpad closes unexpectedly.
 - Copy gives clean text to other programs, formatted text to Word and

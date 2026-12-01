@@ -452,6 +452,11 @@ impl PageView for MarkupView {
         self.version = u64::MAX;
     }
 
+    #[cfg(test)]
+    fn cached_galleys(&self) -> Vec<Arc<Galley>> {
+        self.cache.values().cloned().collect()
+    }
+
     fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
         MarkupView::refresh_doc(self, buffer, doc);
     }

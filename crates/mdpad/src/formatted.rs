@@ -849,6 +849,14 @@ impl PageView for FormattedView {
         self.version = u64::MAX;
     }
 
+    #[cfg(test)]
+    fn cached_galleys(&self) -> Vec<Arc<Galley>> {
+        self.cache
+            .values()
+            .flat_map(|g| g.parts.iter().map(|p| Arc::clone(&p.galley)))
+            .collect()
+    }
+
     fn refresh(&mut self, buffer: &TextBuffer, doc: &DocBlocks) {
         if self.version == buffer.version() {
             self.blocks_ref.set(&doc.blocks);

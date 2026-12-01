@@ -1,4 +1,5 @@
-//! Font setup. Two choices (setting `font`, View menu):
+//! Font setup. Two choices (setting `font`; the status bar button and
+//! View > Cycle Font switch them):
 //! - Built-in (the default): Inter for text and JetBrains Mono for code,
 //!   bundled in the binary (`assets/fonts`, SIL Open Font License 1.1), so
 //!   mdpad looks the same on every system.
@@ -30,6 +31,22 @@ impl FontChoice {
         }
     }
 
+    /// The text font, for the status bar button.
+    pub fn label(self) -> &'static str {
+        match self {
+            FontChoice::BuiltIn => "Inter",
+            FontChoice::System => SYSTEM_NAMES.0,
+        }
+    }
+
+    /// The text and code fonts, for the tooltip and the message.
+    pub fn faces(self) -> String {
+        match self {
+            FontChoice::BuiltIn => "Inter, JetBrains Mono".into(),
+            FontChoice::System => format!("{}, {}", SYSTEM_NAMES.0, SYSTEM_NAMES.1),
+        }
+    }
+
     /// The value of the setting `font`.
     pub fn key(self) -> &'static str {
         match self {
@@ -47,7 +64,7 @@ impl FontChoice {
         }
     }
 
-    /// The other choice (the menu item switches).
+    /// The next choice (the status bar button and the menu item cycle).
     pub fn other(self) -> Self {
         match self {
             FontChoice::BuiltIn => FontChoice::System,
@@ -55,6 +72,14 @@ impl FontChoice {
         }
     }
 }
+
+/// The names of the system text and code fonts (see `FACES`).
+#[cfg(windows)]
+const SYSTEM_NAMES: (&str, &str) = ("Segoe UI", "Consolas");
+#[cfg(target_os = "macos")]
+const SYSTEM_NAMES: (&str, &str) = ("Arial", "Menlo");
+#[cfg(all(unix, not(target_os = "macos")))]
+const SYSTEM_NAMES: (&str, &str) = ("System", "system mono");
 
 /// The bundled faces: (font name, file contents).
 const INTER_REGULAR: (&str, &[u8]) = (
