@@ -3,6 +3,21 @@
 Planned work that is not in the current release. Each item gives the
 decisions that are made and the decisions that are still open.
 
+## Later: code signing and notarization
+
+Decided (2026-12-01): release 1 ships without platform signing. Add the
+signing later, if the programs get interest.
+
+- Windows: a code-signing certificate (since 2023 on a hardware token),
+  used locally with `signtool`, plus a timestamp server. Until then, the
+  user sees "Unknown publisher" and a SmartScreen warning.
+- macOS: Apple Developer Program (US$99 a year) for Developer ID signing,
+  and notarization with `notarytool` (Apple's service: no local method).
+  Until then, on macOS 15 the user must allow the app in System Settings
+  > Privacy & Security. The download page must show these steps.
+- The release scripts must have one place for each signing step, so that
+  signing needs no other change.
+
 ## Release 2: print and export (mdpad, maybe mdperfect)
 
 Decided (2026-12-01): print is not in release 1. Do it in release 2.
