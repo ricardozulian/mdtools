@@ -12,8 +12,9 @@
 #     mdperfect-<version>-macos-universal.tar.gz
 #     release-macos-<time>.log
 #
-# Needs: Xcode command line tools, rustup with the targets
-# aarch64-apple-darwin and x86_64-apple-darwin, python3.
+# Needs: Xcode command line tools, rustup, python3. The script adds the
+# Rust targets aarch64-apple-darwin and x86_64-apple-darwin if they are
+# missing (one download, the first time only).
 # No Apple signing or notarization yet (see ROADMAP.md): ad-hoc signatures.
 # bash 3.2 (the macOS bash) is enough.
 
@@ -70,9 +71,11 @@ if [ "$ALLOW_DIRTY" = 0 ] && [ -n "$(git -c safe.directory="$ROOT" status --porc
 fi
 git -c safe.directory="$ROOT" log -1 --format='%h %ad %s' --date=iso
 rustc --version
+# the two Rust targets of a universal binary; the first run adds them
 for t in $TARGETS; do
-    rustup target list --installed | grep -qx "$t" ||
-        stop "the Rust target $t is missing: rustup target add $t"
+    if ! rustup target list --installed | grep -qx "$t"; then
+        step "rustup target add $t" rustup target add "$t"
+    fi
 done
 
 # ------------------------------------------------------------------ build

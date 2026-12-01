@@ -69,6 +69,18 @@ if (-not $Gpg) {
 }
 if (-not $Gpg) { throw 'gpg not found (it comes with Git for Windows)' }
 
+# the release key: make it one time, before the first signed release
+$ErrorActionPreference = 'Continue'
+& $Gpg --list-secret-keys $Key *> $null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ''
+    Write-Host "ERROR: there is no secret GPG key for $Key on this PC."
+    Write-Host 'Make it one time (gpg asks for a passphrase; keep it safe):'
+    Write-Host "    & '$Gpg' --quick-gen-key 'mdtools releases <$Key>' ed25519 sign 5y"
+    Write-Host 'Then run this script again. SHA256SUMS is already written.'
+    exit 1
+}
+
 $Asc = "$Sums.asc"
 if (Test-Path $Asc) { Remove-Item -Force $Asc -Confirm:$false }
 $ErrorActionPreference = 'Continue'

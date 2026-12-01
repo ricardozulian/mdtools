@@ -258,7 +258,9 @@ stops when the working tree has uncommitted changes (`--allow-dirty` /
 Tools: Inno Setup 6 on Windows (`winget install JRSoftware.InnoSetup`);
 Docker Desktop for the Linux container (`packaging/linux/Dockerfile`;
 the first run builds the image); on the Mac, the Xcode command line tools
-and `rustup target add aarch64-apple-darwin x86_64-apple-darwin`; Python 3
+and rustup (the script adds the two Apple targets on the first run); a
+GPG key for releases on the Windows PC (`sign-release.ps1` shows the
+command that makes it, if the key is missing); Python 3
 everywhere for `packaging/licenses.py`, which writes
 `THIRD-PARTY-LICENSES.txt` from `cargo metadata`.
 
