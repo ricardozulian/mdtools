@@ -170,6 +170,8 @@ pub struct MdPad {
     /// A font change is waiting: egui applies new fonts at the start of
     /// the next frame, and the views lay out their text again after that.
     fonts_pending: bool,
+    /// `font.size_factor()`: the system text font gets Inter's x-height.
+    font_scale: f32,
 }
 
 impl MdPad {
@@ -207,6 +209,7 @@ impl MdPad {
             clipboard: sysclip::Writer::new(get("keep_clipboard") != "false"),
             font,
             fonts_pending: false,
+            font_scale: font.size_factor(),
         };
         app.orphans = app.recovery.find_orphans();
         if let Ok(size) = get("font_size").parse::<f32>() {
@@ -399,15 +402,12 @@ impl MdPad {
             Cmd::Font => {
                 self.font = self.font.other();
                 crate::fonts::install(ctx, self.font);
+                self.font_scale = self.font.size_factor();
                 // the new fonts apply at the start of the next frame: a
                 // layout now uses the old ones, so `ui` resets the views then
                 self.fonts_pending = true;
                 ctx.request_repaint();
-                self.say(format!(
-                    "Font: {} ({})",
-                    self.font.name(),
-                    self.font.faces()
-                ));
+                self.say(format!("Font: {}", self.font.faces()));
             }
             Cmd::KeepClipboard => self.clipboard.keep = !self.clipboard.keep,
             Cmd::ToggleView => self.exec(ctx, EditCmd::ToggleView),
@@ -513,7 +513,7 @@ impl MdPad {
                 ui.separator();
                 let label = format!("Theme: {}", self.theme.name);
                 self.item(ui, &label, Cmd::Theme);
-                let label = format!("Cycle Font (now {})", self.font.label());
+                let label = format!("Cycle Font (now {})", self.font.faces());
                 self.item(ui, &label, Cmd::Font);
                 self.item(ui, "Zoom In", Cmd::ZoomIn);
                 self.item(ui, "Zoom Out", Cmd::ZoomOut);
@@ -635,10 +635,10 @@ impl MdPad {
                 let font = format!("{} ♻", self.font.label());
                 let tip = format!(
                     "Font: {} ({}).\nClick to cycle: {}, {}.",
-                    self.font.name(),
                     self.font.faces(),
-                    FontChoice::BuiltIn.name(),
-                    FontChoice::System.name()
+                    self.font.name(),
+                    FontChoice::BuiltIn.faces(),
+                    FontChoice::System.faces()
                 );
                 if ui.small_button(font).on_hover_text(tip).clicked() {
                     self.command(&ctx, Cmd::Font);
@@ -852,6 +852,8 @@ impl eframe::App for MdPad {
                     ViewMode::Markup => (&mut self.markup, self.font_size - 1.0),
                     ViewMode::Formatted => (&mut self.formatted, self.font_size),
                 };
+                // to half points: the glyphs stay sharp
+                let size = (size * self.font_scale * 2.0).round() / 2.0;
                 let out = widget::show(ui, &mut self.ed, view, self.theme, size, &mut self.editor);
                 for n in &out.notices {
                     self.notify(n);

@@ -39,11 +39,29 @@ impl FontChoice {
         }
     }
 
-    /// The text and code fonts, for the tooltip and the message.
+    /// The text and code fonts, for the menu, the tooltip and the message.
     pub fn faces(self) -> String {
         match self {
-            FontChoice::BuiltIn => "Inter, JetBrains Mono".into(),
-            FontChoice::System => format!("{}, {}", SYSTEM_NAMES.0, SYSTEM_NAMES.1),
+            FontChoice::BuiltIn => "Inter + JetBrains Mono".into(),
+            FontChoice::System => format!("{} + {}", SYSTEM_NAMES.0, SYSTEM_NAMES.1),
+        }
+    }
+
+    /// The factor for the text size of `self`. The system text font gets
+    /// the size where its x-height (the height of "x") is Inter's, so a
+    /// switch changes the face and not the apparent size.
+    pub fn size_factor(self) -> f32 {
+        if self == FontChoice::BuiltIn {
+            return 1.0;
+        }
+        let inter = x_height(INTER_REGULAR.1, 0);
+        let system = FACES.regular.iter().find_map(|(path, index)| {
+            let bytes = std::fs::read(path).ok()?;
+            x_height(&bytes, *index)
+        });
+        match (inter, system) {
+            (Some(a), Some(b)) => (a / b).clamp(0.8, 1.25),
+            _ => 1.0,
         }
     }
 
@@ -303,6 +321,40 @@ pub fn trace_coverage(ctx: &Context) {
     });
 }
 
+/// The x-height of a TrueType or OpenType face (face `index` of a
+/// collection), as a fraction of the em: `OS/2.sxHeight / head.unitsPerEm`.
+/// None for a file without these values (an `OS/2` table before version 2).
+fn x_height(data: &[u8], index: u32) -> Option<f32> {
+    let u16_at = |o: usize| data.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let u32_at = |o: usize| {
+        data.get(o..o + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let start = if data.get(0..4)? == b"ttcf" {
+        u32_at(12 + 4 * index as usize)? as usize
+    } else {
+        0
+    };
+    let tables = u16_at(start + 4)? as usize;
+    let table = |tag: &[u8; 4]| -> Option<usize> {
+        (0..tables).find_map(|i| {
+            let rec = start + 12 + 16 * i;
+            if data.get(rec..rec + 4)? == tag {
+                u32_at(rec + 8).map(|o| o as usize)
+            } else {
+                None
+            }
+        })
+    };
+    let units = f32::from(u16_at(table(b"head")? + 18)?);
+    let os2 = table(b"OS/2")?;
+    if u16_at(os2)? < 2 {
+        return None;
+    }
+    let xh = f32::from(u16_at(os2 + 86)? as i16);
+    (units > 0.0 && xh > 0.0).then(|| xh / units)
+}
+
 /// Installs the fonts of `choice` in front of the fallback fonts and egui's
 /// defaults, and defines the styled families used by the editor.
 pub fn install(ctx: &Context, choice: FontChoice) {
@@ -489,5 +541,19 @@ mod tests {
             assert_ne!(c.other(), c);
         }
         assert_eq!(FontChoice::from_key(""), FontChoice::BuiltIn);
+    }
+
+    #[test]
+    fn the_system_font_gets_the_x_height_of_inter() {
+        // Inter 4.1: sxHeight 1118 of 2048 units
+        let inter = x_height(INTER_REGULAR.1, 0).unwrap();
+        assert!((inter - 1118.0 / 2048.0).abs() < 1e-4, "{inter}");
+        assert!(x_height(b"not a font", 0).is_none());
+        assert_eq!(FontChoice::BuiltIn.size_factor(), 1.0);
+        let f = FontChoice::System.size_factor();
+        assert!((0.8..=1.25).contains(&f), "{f}");
+        // Segoe UI: sxHeight 1024 of 2048, so its text is drawn larger
+        #[cfg(windows)]
+        assert!((f - inter / 0.5).abs() < 1e-3, "{f}");
     }
 }
