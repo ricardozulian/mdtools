@@ -62,6 +62,12 @@ MS-DOS Edit's interface, WordPerfect's simplicity. One small binary
 **mdpad** is the windowed editor, with the same two views and the same
 editing rules as mdperfect:
 
+<p align="center">
+  <img src="assets/mdpad-screenshot.png"
+       alt="mdpad editing Markdown in its formatted view"
+       width="900">
+</p>
+
 - A clean page with real heading sizes, bold and italic faces, lists with
   bullets and check boxes, quote bars, code boxes and table grids.
 - **Ctrl+W** switches between the formatted (WYSIWYG) view and the
