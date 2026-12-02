@@ -74,6 +74,15 @@ Open:
   Test it. If Cmd+H hides mdpad, use Cmd+Option+F for Replace on macOS,
   as other Mac editors do, and change the shortcut text in the menu.
 
+- mdpad dark theme at startup (found with the website screenshots,
+  2026-12-02): when "Dark" is the saved theme, mdpad starts with a dark
+  page but a light menu bar, toolbar and status bar. Probable cause:
+  `MdPad::new` calls `ctx.set_visuals` before egui knows the system theme,
+  so the visuals go into the slot of the fallback theme, and the frames
+  then use egui's light visuals. Fix: set the theme preference and the
+  visuals of both slots (`set_theme`, `set_visuals_of`), at startup and
+  in View > Theme. Then take a new dark screenshot for the website.
+
 ## Later: mdpad with more than one window
 
 User request (2026-12-02): mdpad with more than one window, one document
