@@ -79,7 +79,13 @@ Root: HKA; Subkey: "Software\Classes\mdtools.markdown\DefaultIcon"; ValueType: s
 Root: HKA; Subkey: "Software\Classes\mdtools.markdown\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\mdpad.exe"" ""%1"""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "mdtools.markdown"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: string; ValueName: "mdtools.markdown"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
-Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""; Flags: uninsdeletekey; Tasks: openwith
+; the application entry needs its own open command: Windows matches the
+; mdpad.exe of the user's Open with history to it, and an entry without a
+; command keeps mdpad out of the short Open with list
+Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "mdpad"; Flags: uninsdeletekey; Tasks: openwith
+Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\mdpad.exe,0"; Tasks: openwith
+Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\mdpad.exe"" ""%1"""; Tasks: openwith
+Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe\SupportedTypes"; ValueType: string; ValueName: ".markdown"; ValueData: ""; Tasks: openwith
 ; Mark mdpad as already seen for .md and .markdown. Windows shows a new
 ; "Open with" app only in "Choose another app" (marked New) and puts it in
