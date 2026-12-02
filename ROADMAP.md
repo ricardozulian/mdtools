@@ -58,6 +58,17 @@ Open:
 - `.github/workflows/release*.yml` are from before the shared version
   (tags `mdpad-v*`). Update them when the project goes to GitHub.
 
+## Next release: small fixes
+
+- macOS: Cmd+W must close mdpad, as in other Mac apps (user request,
+  2026-12-02). Today Cmd+W does nothing. Make it do the same as the
+  window close button, with the question about unsaved changes. Add it
+  for macOS only: on Windows and Linux, `Modifiers::COMMAND` is Ctrl,
+  and Ctrl+W switches the view. On the Mac, the view switch stays on
+  Control+W (`Modifiers::CTRL` in the `SHORTCUTS` table,
+  `crates/mdpad/src/app.rs`), so there is no conflict. Show "Close ⌘W"
+  in the File menu on macOS, and add a UI test.
+
 ## Later: code signing and notarization
 
 Decided (2026-12-01): release 1 ships without platform signing. Add the
