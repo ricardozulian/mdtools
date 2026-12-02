@@ -108,6 +108,17 @@ in each window.
 5. Quit asks about the unsaved changes of each window. Cmd+W closes one
    window (see "Next release": Cmd+W). The last Cmd+W closes mdpad.
 6. Crash recovery keeps one snapshot for each window.
+7. Recent files (user request, 2026-12-02): one File > Open Recent list
+   for all windows, updated at once when any window opens or saves a
+   file. Also give each file to macOS
+   (`NSDocumentController.noteNewRecentDocumentURL`), so that it shows in
+   the Dock icon menu and in Apple menu > Recent Items.
+
+   Fact: today each mdpad process keeps its own copy of the list and
+   writes it to `app.ron` when it closes. On Windows and Linux, with two
+   mdpad processes, the process that closes last overwrites the files of
+   the other one. Fix this too: read the list from `app.ron` again
+   before each change, and write it at once.
 
 ### Open decisions
 
