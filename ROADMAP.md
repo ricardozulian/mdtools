@@ -7,7 +7,8 @@ decisions that are made and the decisions that are still open.
 
 Decided (2026-12-01):
 
-- Downloads come from idadox.ai. GitHub comes later, after all else.
+- Downloads come from idadox.ai. GitHub has the source code only
+  (public since 2026-12-02, tag `v0.2.0`), with no release files.
 - Keep the release chain as independent of third-party services as
   possible. Build with local scripts on our own machines: the Windows
   PC, the Mac, and Linux (Omarchy, or WSL with a container). No cloud CI.
@@ -55,8 +56,11 @@ Open:
   (possibly idadox.ai) when the company exists. Keep a `CompanyName`:
   without one, Explorer leaves mdpad out of the short "Open with"
   submenu.
-- `.github/workflows/release*.yml` are from before the shared version
-  (tags `mdpad-v*`). Update them when the project goes to GitHub.
+- `.github/workflows/release*.yml` are from before the shared version.
+  `release.yml` (mdperfect only) now runs only by hand
+  (`workflow_dispatch`). `release-mdpad.yml` still runs on a push of a
+  `mdpad-v*` tag. Decide if the two workflows stay, change to the
+  shared version, or go. The downloads stay on idadox.ai.
 
 ## Next release: small fixes
 
