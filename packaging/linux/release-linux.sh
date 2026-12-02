@@ -174,7 +174,7 @@ deb() {
     step "$p .deb" dpkg-deb --root-owner-group -Zxz --build "$r" "$DIST/${p}_$VERSION-${REL}_amd64.deb"
 }
 deb mdpad "libc6 (>= 2.35), libgcc-s1" \
-    "libegl1, libgl1, libxkbcommon0, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, xdg-desktop-portal" \
+    "libegl1, libgl1, libxkbcommon0, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrandr2, xdg-desktop-portal, xdg-desktop-portal-backend | zenity" \
     "Markdown editor with a WYSIWYG view" \
     "mdpad edits Markdown in two views: the Markdown text with colors, and a formatted (WYSIWYG) view. Both views edit. It copies clean text and HTML to other programs, pastes HTML from the web as Markdown, and keeps unsaved work for crash recovery."
 deb mdperfect "" "" \
@@ -218,7 +218,7 @@ rpm_pkg() {
         --define "_rpmfilename %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" \
         "$spec"
 }
-rpm_pkg mdpad "glibc >= 2.35, libgcc" "libxkbcommon mesa-libEGL libwayland-client xdg-desktop-portal" \
+rpm_pkg mdpad "glibc >= 2.35, libgcc" "libxkbcommon mesa-libEGL libwayland-client xdg-desktop-portal zenity" \
     "Markdown editor with a WYSIWYG view" \
     "mdpad edits Markdown in two views: the Markdown text with colors, and a formatted (WYSIWYG) view. Both views edit. It copies clean text and HTML to other programs, pastes HTML from the web as Markdown, and keeps unsaved work for crash recovery."
 rpm_pkg mdperfect "" "" \

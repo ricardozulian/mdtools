@@ -2,7 +2,9 @@ mdpad for Linux: install from this archive
 
 mdpad needs glibc 2.35 or later (2022 and later distributions), a
 desktop session with X11 or Wayland, and OpenGL. File dialogs use
-xdg-desktop-portal.
+xdg-desktop-portal with a back end (such as xdg-desktop-portal-gtk), or
+zenity. Most desktops have one of them. If File > Open shows no dialog
+(for example in WSL), install zenity.
 
 Install for your user only:
 

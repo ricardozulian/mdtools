@@ -137,6 +137,12 @@ x86-64. mdpad needs glibc 2.35 or later (distributions from 2022 and
 later), a desktop session with X11 or Wayland, and OpenGL. mdperfect is one
 static binary and runs on any x86-64 Linux.
 
+mdpad uses the file dialogs of the desktop: `xdg-desktop-portal` with a back
+end (such as `xdg-desktop-portal-gtk`), or `zenity`. Most desktops have one.
+If File > Open shows no dialog (for example in WSL), install `zenity`. The
+`.deb` and `.rpm` packages recommend it, and `apt` installs it when the
+system has no portal back end.
+
 Select one format for your distribution:
 
 | Distribution | mdpad | mdperfect |

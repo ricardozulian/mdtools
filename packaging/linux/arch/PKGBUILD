@@ -22,7 +22,8 @@ package_mdpad() {
     optdepends=('libxkbcommon: keyboard input'
                 'wayland: Wayland sessions'
                 'libglvnd: OpenGL'
-                'xdg-desktop-portal: file dialogs')
+                'xdg-desktop-portal: file dialogs (with a back end, such as xdg-desktop-portal-gtk)'
+                'zenity: file dialogs on a desktop with no portal back end')
     cd "mdpad-$pkgver"
     install -Dm755 mdpad "$pkgdir/usr/bin/mdpad"
     install -Dm644 mdpad.desktop "$pkgdir/usr/share/applications/mdpad.desktop"

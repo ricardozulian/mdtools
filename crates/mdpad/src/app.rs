@@ -2,7 +2,7 @@
 //! handling, unsaved-changes prompt and persistence around the editor.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, CentralPanel, Frame, Key, KeyboardShortcut, Layout, Margin, Modal, Modifiers,
@@ -303,6 +303,25 @@ impl MdPad {
         d
     }
 
+    /// Linux: rfd shows no dialog when the desktop has no file chooser
+    /// portal back end and no zenity (WSL, some minimal desktops). It then
+    /// gives no file at once, the same as a cancel. No file that fast, with
+    /// no zenity, gets a message: a person cannot cancel in 0.3 seconds.
+    fn check_dialog(&mut self, started: Instant, got_file: bool) {
+        #[cfg(target_os = "linux")]
+        {
+            let on_path = |name: &str| {
+                std::env::var_os("PATH")
+                    .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+            };
+            if !got_file && started.elapsed() < Duration::from_millis(300) && !on_path("zenity") {
+                self.say("No file dialog on this system: install xdg-desktop-portal-gtk or zenity");
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (started, got_file);
+    }
+
     /// Runs `p` now, or asks first when there are unsaved changes.
     fn guard(&mut self, p: Pending) {
         if self.ed.modified {
@@ -320,7 +339,12 @@ impl MdPad {
                 self.say("New file");
             }
             Pending::Open(path) => {
-                let path = path.or_else(|| self.dialog().pick_file());
+                let path = path.or_else(|| {
+                    let started = Instant::now();
+                    let picked = self.dialog().pick_file();
+                    self.check_dialog(started, picked.is_some());
+                    picked
+                });
                 if let Some(path) = path {
                     match self.ed.load(path) {
                         Ok(()) => {
@@ -345,10 +369,15 @@ impl MdPad {
     fn save(&mut self, save_as: bool) -> bool {
         let path = match (&self.ed.path, save_as) {
             (Some(p), false) => Some(p.clone()),
-            _ => self
-                .dialog()
-                .set_file_name(self.ed.doc_name().replace("Untitled", "untitled.md"))
-                .save_file(),
+            _ => {
+                let started = Instant::now();
+                let picked = self
+                    .dialog()
+                    .set_file_name(self.ed.doc_name().replace("Untitled", "untitled.md"))
+                    .save_file();
+                self.check_dialog(started, picked.is_some());
+                picked
+            }
         };
         let Some(path) = path else {
             return false;

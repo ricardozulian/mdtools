@@ -33,6 +33,9 @@ continues from its own 0.1.1.
   `.md` files. On macOS, mdpad shows in Finder's Open With and opens
   files from a double-click or a drop on its Dock icon. mdpad does not
   make itself the default app.
+- Linux: when the system has no file dialog (no portal back end and no
+  zenity, as in WSL), File > Open and Save As show a message that tells
+  what to install. The `.deb` and `.rpm` packages recommend zenity.
 
 ### mdperfect (from 0.1.1)
 
