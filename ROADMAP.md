@@ -69,6 +69,43 @@ Open:
   `crates/mdpad/src/app.rs`), so there is no conflict. Show "Close ⌘W"
   in the File menu on macOS, and add a UI test.
 
+## Later: mdpad with more than one window
+
+User request (2026-12-02): mdpad with more than one window, one document
+in each window.
+
+### Facts
+
+- Today mdpad has one window with one document (`MdPad` in
+  `crates/mdpad/src/app.rs`).
+- Windows and Linux: each "Open with" or each start from a terminal
+  starts a new mdpad process, so each file already gets its own window.
+- macOS: there is one mdpad process. A file from Finder goes to the
+  running mdpad (`crates/mdpad/src/macos.rs`) and replaces its document,
+  after the unsaved-changes question. A second process for each file is
+  not normal on a Mac (one Dock icon for each process).
+- egui/eframe can show more than one window in one process ("viewports").
+
+### Proposed design (not decided)
+
+1. Move the document state out of `MdPad` into a `DocWindow` (editor,
+   views, file path, find panel, dialogs, recovery). `MdPad` keeps a list
+   of `DocWindow`s and the shared settings (theme, font, recent files).
+2. Show each `DocWindow` in its own egui viewport.
+3. File > New Window (Cmd+N / Ctrl+Shift+N) and a Window menu on macOS.
+4. A file from Finder opens in a new window, or in the front window if
+   that window is empty and not changed.
+5. Quit asks about the unsaved changes of each window. Cmd+W closes one
+   window (see "Next release": Cmd+W).
+6. Crash recovery keeps one snapshot for each window.
+
+### Open decisions
+
+1. All systems in one process, or only macOS (Windows and Linux keep one
+   process for each file)?
+2. Do new windows open as tabs on macOS (the system tab bar)?
+3. Does mdpad restore all open windows at the next start?
+
 ## Later: code signing and notarization
 
 Decided (2026-12-01): release 1 ships without platform signing. Add the
