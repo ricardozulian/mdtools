@@ -224,7 +224,8 @@ The menu keys are for mdperfect. mdpad has the same editing keys, with
 Download the installer, the packages or the portable version from
 [idadox.ai](https://idadox.ai) — there is nothing else to install. The
 steps for each system are in [docs/INSTALL.md](docs/INSTALL.md). Or
-build from source:
+build from source, at
+[github.com/ricardozulian/mdtools](https://github.com/ricardozulian/mdtools):
 
 ```sh
 cargo build --release -p mdperfect   # ~1 MB binary in target/release
