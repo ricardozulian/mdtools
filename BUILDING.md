@@ -263,7 +263,7 @@ run it again with `-SignOnly`. The steps one by one:
 | Windows | `powershell -ExecutionPolicy Bypass -File packaging\windows\release-windows.ps1` | Inno Setup installer, portable zip |
 | Windows + Docker | `powershell -ExecutionPolicy Bypass -File packaging\linux\release-linux.ps1` | AppImage, `.tar.gz`, `.deb`, `.rpm` (built in Ubuntu 22.04: glibc 2.35) |
 | Arch (Omarchy) | `bash packaging/linux/arch/release-arch.sh` | `.pkg.tar.zst` (from the Linux `.tar.gz` files) |
-| Mac | `bash packaging/macos/release-macos.sh` | `mdpad.dmg`, mdperfect `.pkg` and `.tar.gz` (universal) |
+| Mac | `bash packaging/macos/release-macos.sh` | `mdtools` `.pkg` (both programs), `mdpad.dmg`, mdperfect `.tar.gz` (universal) |
 | Windows, last | `powershell -ExecutionPolicy Bypass -File packaging\sign-release.ps1` | `SHA256SUMS`, `SHA256SUMS.asc` (GPG) |
 
 Tools: the scripts get most of them on the first run. Windows:

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# mdtools release build on macOS: mdpad.dmg and mdperfect (.pkg, .tar.gz),
+# mdtools release build on macOS: the mdtools .pkg (both programs), mdpad.dmg
+# and the mdperfect .tar.gz,
 # universal binaries (Apple silicon and Intel).
 #
 # Run it on the Mac, from any folder:
@@ -7,8 +8,8 @@
 #
 # Output, in dist/<version>/ of the project (on the share, so the Windows
 # PC sees the files at once):
-#     mdpad-<version>-macos-universal.dmg
-#     mdperfect-<version>-macos-universal.pkg
+#     mdtools-<version>-macos-universal.pkg     (both programs, with choices)
+#     mdpad-<version>-macos-universal.dmg       (mdpad only, drag to Applications)
 #     mdperfect-<version>-macos-universal.tar.gz
 #     release-macos-<time>.log
 #
@@ -140,18 +141,73 @@ cp packaging/macos/mdperfect-install.txt "$TARDIR/INSTALL.txt"
 TGZ="$DIST/mdperfect-$VERSION-macos-universal.tar.gz"
 step "mdperfect tar.gz" tar -czf "$TGZ" -C "$STAGE/tar" "mdperfect-$VERSION"
 
-PKGROOT="$STAGE/pkgroot"
-mkdir -p "$PKGROOT/usr/local/bin" "$PKGROOT/usr/local/share/doc/mdperfect"
-cp "$STAGE/mdperfect" "$PKGROOT/usr/local/bin/"
-cp "$STAGE/LICENSE.txt" "$STAGE/THIRD-PARTY-LICENSES.txt" "$PKGROOT/usr/local/share/doc/mdperfect/"
-PKG="$DIST/mdperfect-$VERSION-macos-universal.pkg"
-rm -f "$PKG"
-# pkgbuild cannot write on the network share ("Cannot open BOM"): make
-# the package in a local folder, then copy it
+# ------------------------------------------------------------------ mdtools.pkg
+# One installer for both programs, as on Windows: a choice for mdpad
+# (/Applications) and one for mdperfect (/usr/local/bin), both on by
+# default, plus the uninstall script (always). pkgbuild and productbuild
+# cannot write on the network share ("Cannot open BOM"): build in a local
+# folder, then copy the result.
+PKG="$DIST/mdtools-$VERSION-macos-universal.pkg"
+rm -f "$PKG" "$DIST/mdperfect-$VERSION-macos-universal.pkg"
 PKGTMP="$(mktemp -d "${TMPDIR:-/tmp}/mdtools-pkg.XXXXXX")"
-step "mdperfect .pkg" pkgbuild --root "$PKGROOT" --identifier ai.idadox.mdperfect \
-    --version "$VERSION" --install-location / "$PKGTMP/mdperfect.pkg"
-step "copy the .pkg" cp "$PKGTMP/mdperfect.pkg" "$PKG"
+
+# mdpad: the app bundle, not relocatable (always to /Applications)
+mkdir -p "$PKGTMP/padroot"
+step "copy mdpad.app" ditto "$APP" "$PKGTMP/padroot/mdpad.app"
+step "mdpad component plist" pkgbuild --analyze --root "$PKGTMP/padroot" "$PKGTMP/mdpad.plist"
+step "mdpad not relocatable" plutil -replace 0.BundleIsRelocatable -bool NO "$PKGTMP/mdpad.plist"
+step "mdpad component" pkgbuild --root "$PKGTMP/padroot" --component-plist "$PKGTMP/mdpad.plist" \
+    --identifier ai.idadox.mdpad --version "$VERSION" --install-location /Applications \
+    "$PKGTMP/mdpad.pkg"
+
+# mdperfect: the binary and its licenses
+mkdir -p "$PKGTMP/perfectroot/usr/local/bin" "$PKGTMP/perfectroot/usr/local/share/doc/mdperfect"
+cp "$STAGE/mdperfect" "$PKGTMP/perfectroot/usr/local/bin/"
+cp "$STAGE/LICENSE.txt" "$STAGE/THIRD-PARTY-LICENSES.txt" "$PKGTMP/perfectroot/usr/local/share/doc/mdperfect/"
+step "mdperfect component" pkgbuild --root "$PKGTMP/perfectroot" \
+    --identifier ai.idadox.mdperfect --version "$VERSION" --install-location / \
+    "$PKGTMP/mdperfect.pkg"
+
+# the uninstall script, always installed
+mkdir -p "$PKGTMP/commonroot/usr/local/share/mdtools"
+cp packaging/macos/uninstall.sh "$PKGTMP/commonroot/usr/local/share/mdtools/uninstall.sh"
+chmod 755 "$PKGTMP/commonroot/usr/local/share/mdtools/uninstall.sh"
+step "uninstall component" pkgbuild --root "$PKGTMP/commonroot" \
+    --identifier ai.idadox.mdtools --version "$VERSION" --install-location / \
+    "$PKGTMP/mdtools-common.pkg"
+
+cat > "$PKGTMP/distribution.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>mdtools $VERSION</title>
+    <organization>ai.idadox</organization>
+    <domains enable_localSystem="true"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <allowed-os-versions><os-version min="11.0"/></allowed-os-versions>
+    <choices-outline>
+        <line choice="mdpad"/>
+        <line choice="mdperfect"/>
+        <line choice="common"/>
+    </choices-outline>
+    <choice id="mdpad" title="mdpad"
+        description="The Markdown editor with windows and menus. It goes to the Applications folder.">
+        <pkg-ref id="ai.idadox.mdpad"/>
+    </choice>
+    <choice id="mdperfect" title="mdperfect"
+        description="The Markdown editor for the terminal. It goes to /usr/local/bin, so the command mdperfect works in Terminal.">
+        <pkg-ref id="ai.idadox.mdperfect"/>
+    </choice>
+    <choice id="common" title="Uninstall script" visible="false" enabled="false" selected="true">
+        <pkg-ref id="ai.idadox.mdtools"/>
+    </choice>
+    <pkg-ref id="ai.idadox.mdpad" version="$VERSION" onConclusion="none">mdpad.pkg</pkg-ref>
+    <pkg-ref id="ai.idadox.mdperfect" version="$VERSION" onConclusion="none">mdperfect.pkg</pkg-ref>
+    <pkg-ref id="ai.idadox.mdtools" version="$VERSION" onConclusion="none">mdtools-common.pkg</pkg-ref>
+</installer-gui-script>
+EOF
+step "mdtools .pkg" productbuild --distribution "$PKGTMP/distribution.xml" \
+    --package-path "$PKGTMP" "$PKGTMP/mdtools.pkg"
+step "copy the .pkg" cp "$PKGTMP/mdtools.pkg" "$PKG"
 rm -rf "$PKGTMP"
 
 # ------------------------------------------------------------------ summary

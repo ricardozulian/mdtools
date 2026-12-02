@@ -26,8 +26,10 @@ Decided (2026-12-01):
   0.1.1).
 - Files: Windows, one "mdtools" installer with two components (mdpad,
   mdperfect; both on by default; mdperfect goes on the PATH). macOS,
-  `mdpad.dmg` and a separate file for mdperfect (`.pkg` or `.tar.gz`, to
-  `/usr/local/bin`). Linux, separate packages `mdpad` and `mdperfect`.
+  one "mdtools" `.pkg` with the same two choices (mdpad to
+  /Applications, mdperfect to /usr/local/bin) and an uninstall script;
+  also `mdpad.dmg` (drag to Applications) and the mdperfect `.tar.gz`
+  (decided 2026-12-02; no mdperfect-only `.pkg`). Linux, separate packages `mdpad` and `mdperfect`.
 - Linux formats: AppImage (mdpad), `.tar.gz` (both; mdperfect as a
   static musl binary), `.deb` (`cargo-deb`), `.rpm`
   (`cargo-generate-rpm`) and an Arch package (`.pkg.tar.zst`, built with

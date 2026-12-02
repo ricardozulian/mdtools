@@ -56,36 +56,55 @@ The programs keep their settings in the `data` folder next to them. See
 
 macOS 11 or later, on Apple silicon or Intel.
 
-### mdpad
+There are three downloads:
+
+| File | Contents |
+|---|---|
+| `mdtools-0.2.0-macos-universal.pkg` | Both programs, with an installer (recommended) |
+| `mdpad-0.2.0-macos-universal.dmg` | mdpad only, without an installer |
+| `mdperfect-0.2.0-macos-universal.tar.gz` | mdperfect only, for manual install |
+
+This beta has no Apple notarization yet. Thus, at the first start of the
+installer or of the app, macOS says that it cannot check it for malicious
+software. When this occurs, do these steps one time:
+
+1. Click **Done** (or **OK**) in the message.
+2. Open **System Settings > Privacy & Security**.
+3. Scroll down to **Security**. Find the line about the file and click
+   **Open Anyway**.
+4. Type your password or use Touch ID, then click **Open**.
+
+### Installer (recommended)
+
+1. Download `mdtools-0.2.0-macos-universal.pkg`.
+2. Open the file. If macOS stops it, do the **Open Anyway** steps above.
+3. Follow the installer. To install only one program, click **Customize**
+   and clear the other one:
+   - **mdpad** goes to the **Applications** folder.
+   - **mdperfect** goes to `/usr/local/bin`, so the command `mdperfect`
+     works in Terminal.
+4. Type your password when the installer asks for it.
+
+To remove the programs that the installer put on your Mac:
+
+```sh
+sudo sh /usr/local/share/mdtools/uninstall.sh
+```
+
+Your settings stay in `~/Library/Application Support/mdpad` and
+`~/Library/Application Support/mdperfect`.
+
+### mdpad only (dmg)
 
 1. Download `mdpad-0.2.0-macos-universal.dmg`.
 2. Open the dmg.
 3. Drag **mdpad** to the **Applications** folder.
-4. Open mdpad from **Applications**.
+4. Open mdpad from **Applications**. If macOS stops it, do the **Open
+   Anyway** steps above.
 
-This beta has no Apple notarization yet. At the first start, macOS says
-that it cannot check mdpad for malicious software. Do these steps one time:
+To remove mdpad, drag it from **Applications** to the Trash.
 
-1. Click **Done** (or **OK**) in the message.
-2. Open **System Settings > Privacy & Security**.
-3. Scroll down to **Security**. Find the line about mdpad and click
-   **Open Anyway**.
-4. Type your password or use Touch ID, then click **Open**.
-
-After that, mdpad opens normally.
-
-### mdperfect
-
-Use the package or the archive.
-
-**Package:**
-
-1. Download `mdperfect-0.2.0-macos-universal.pkg`.
-2. Open the file. If macOS stops it, use the same **Open Anyway** steps as
-   for mdpad.
-3. Follow the installer. It puts `mdperfect` in `/usr/local/bin`.
-
-**Archive:**
+### mdperfect only (archive)
 
 1. Download `mdperfect-0.2.0-macos-universal.tar.gz`.
 2. In Terminal, extract the archive and install the program:
@@ -103,16 +122,14 @@ Use the package or the archive.
    xattr -d com.apple.quarantine /usr/local/bin/mdperfect
    ```
 
+To remove it: `sudo rm /usr/local/bin/mdperfect`
+
+### mdperfect in Terminal
+
 Start mdperfect with `mdperfect notes.md`.
 
 In Terminal.app, set **Settings > Profiles > Keyboard > Use Option as Meta
 key**. Then Option+letter opens the menus. Else, use F10.
-
-To remove mdperfect:
-
-```sh
-sudo rm /usr/local/bin/mdperfect
-```
 
 ## Linux
 
