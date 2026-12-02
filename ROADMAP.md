@@ -92,7 +92,8 @@ in each window.
    views, file path, find panel, dialogs, recovery). `MdPad` keeps a list
    of `DocWindow`s and the shared settings (theme, font, recent files).
 2. Show each `DocWindow` in its own egui viewport.
-3. File > New Window (Cmd+N / Ctrl+Shift+N) and a Window menu on macOS.
+3. File > New Window (Cmd+Shift+N / Ctrl+Shift+N; Cmd+N and Ctrl+N stay
+   "New") and a Window menu on macOS.
 4. A file from Finder opens in a new window, or in the front window if
    that window is empty and not changed.
 5. Quit asks about the unsaved changes of each window. Cmd+W closes one
