@@ -86,26 +86,32 @@ in each window.
   not normal on a Mac (one Dock icon for each process).
 - egui/eframe can show more than one window in one process ("viewports").
 
-### Proposed design (not decided)
+### Decided (2026-12-02)
+
+- macOS only. Windows and Linux keep one window in each process (each
+  file already starts its own mdpad process there).
+- No tabs. Turn off the macOS automatic window tabs
+  (`NSWindow.allowsAutomaticWindowTabbing = false`), so that macOS does
+  not show "Show Tab Bar" or merge the windows.
+
+### Proposed design (details not decided)
 
 1. Move the document state out of `MdPad` into a `DocWindow` (editor,
    views, file path, find panel, dialogs, recovery). `MdPad` keeps a list
    of `DocWindow`s and the shared settings (theme, font, recent files).
+   On Windows and Linux, the list always has one `DocWindow`.
 2. Show each `DocWindow` in its own egui viewport.
-3. File > New Window (Cmd+Shift+N / Ctrl+Shift+N; Cmd+N and Ctrl+N stay
-   "New") and a Window menu on macOS.
+3. macOS: File > New Window (Cmd+Shift+N; Cmd+N stays "New") and a
+   Window menu with the open windows.
 4. A file from Finder opens in a new window, or in the front window if
    that window is empty and not changed.
 5. Quit asks about the unsaved changes of each window. Cmd+W closes one
-   window (see "Next release": Cmd+W).
+   window (see "Next release": Cmd+W). The last Cmd+W closes mdpad.
 6. Crash recovery keeps one snapshot for each window.
 
 ### Open decisions
 
-1. All systems in one process, or only macOS (Windows and Linux keep one
-   process for each file)?
-2. Do new windows open as tabs on macOS (the system tab bar)?
-3. Does mdpad restore all open windows at the next start?
+1. Does mdpad open all the windows again at the next start?
 
 ## Later: code signing and notarization
 
