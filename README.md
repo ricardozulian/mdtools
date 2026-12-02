@@ -17,7 +17,7 @@ crates/mdpad      the graphical editor
 ```
 
 > [!WARNING]
-> **Version 0.1.0 is early software. Use it on copies of important files.**
+> **Version 0.2.0 is a beta. Use it on copies of important files.**
 > Both editors keep a crash-recovery snapshot of unsaved work (every 30
 > seconds; mdperfect also at once when the terminal closes or the program
 > fails) and offer it back at the next start. They have no autosave and no backup-file
@@ -30,7 +30,7 @@ crates/mdpad      the graphical editor
 > Formatted-view editing is new and deliberately blocks edits in tables and
 > raw HTML, which must be changed in Markup view. Complex or unusual Markdown
 > may not map exactly as expected. Files must be valid UTF-8 text. Version
-> 0.1.0 should be considered suitable for evaluation and backed-up work, not
+> 0.2.0 should be considered suitable for evaluation and backed-up work, not
 > as the only copy of irreplaceable data.
 
 ## mdperfect
@@ -77,6 +77,10 @@ editing rules as mdperfect:
 - Copy gives clean text to other programs, formatted text to Word and
   mail, and keeps the Markdown inside mdpad. Code blocks have a **Copy**
   button (see [Copy and paste](#copy-and-paste)).
+- "Open with" for `.md` files: the Windows installer adds mdpad to
+  Explorer's list, and on macOS mdpad shows in Finder's Open With and
+  opens files from a double-click or the Dock. mdpad does not make itself
+  the default app.
 - Built for large files: only the visible text is laid out, and edits
   re-parse only the blocks around them (about 1 ms per keystroke on a
   1 MB document; mdperfect about 3 ms with its redraw).
@@ -189,6 +193,9 @@ copies something or when you log out. It writes no files.
 
 ## Keys
 
+The menu keys are for mdperfect. mdpad has the same editing keys, with
+`Ctrl+H` for Replace. On macOS, mdpad uses `Cmd` in place of `Ctrl`.
+
 | Key | Action |
 |---|---|
 | `Alt+F/E/V/I/T/H`, `F10` | Menus (File, Edit, View, Insert, Format, Help) |
@@ -227,8 +234,9 @@ portable zip has one). The program then keeps its settings, config and
 recovery snapshots in a `data` folder next to it (`data/mdpad`,
 `data/mdperfect`), not in your user folders. If that folder cannot be
 written, the program uses the normal folders and shows a message. The
-Linux AppImage has its own form: a folder `mdpad.AppImage.home` next to
-the AppImage keeps mdpad's data.
+Linux AppImage has its own form: a folder with the AppImage's file name
+plus `.home` (for example `mdpad-0.2.0-linux-x86_64.AppImage.home`) next
+to the AppImage keeps mdpad's data.
 
 ## Version and compatibility
 
@@ -241,9 +249,10 @@ the AppImage keeps mdpad's data.
   release.
 - Documents remain plain UTF-8 Markdown; mdperfect has no proprietary file
   format. Invalid UTF-8 files are rejected instead of being converted.
-- Automated checks cover current stable Rust on Windows, macOS, and Ubuntu.
-  Terminal behavior still varies by emulator, shell, keyboard protocol,
-  remote session, and multiplexer.
+- Each release runs the full test suite on Windows, macOS and Linux
+  (Ubuntu 22.04 in the build container) with current stable Rust. Terminal
+  behavior still varies by emulator, shell, keyboard protocol, remote
+  session, and multiplexer.
 - Opening preserves detected LF, CRLF or CR line endings. A file with
   mixed line endings saves with the type of most of its lines. Changing
   File -> Rotate Line Endings intentionally rewrites the whole file with the

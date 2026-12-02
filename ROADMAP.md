@@ -22,8 +22,8 @@ Decided (2026-12-01):
   rights). An MSI (WiX) can come later, if companies ask for it.
 - One shared version for mdcore, mdpad and mdperfect (one
   `[workspace.package] version`). The first published release is a beta:
-  0.2.0 for all crates (today mdpad and mdcore are 0.1.0, mdperfect is
-  0.1.1).
+  0.2.0 for all crates (before: mdpad and mdcore 0.1.0, mdperfect
+  0.1.1). Done.
 - Files: Windows, one "mdtools" installer with two components (mdpad,
   mdperfect; both on by default; mdperfect goes on the PATH). macOS,
   one "mdtools" `.pkg` with the same two choices (mdpad to
@@ -68,6 +68,11 @@ Open:
   Control+W (`Modifiers::CTRL` in the `SHORTCUTS` table,
   `crates/mdpad/src/app.rs`), so there is no conflict. Show "Close ⌘W"
   in the File menu on macOS, and add a UI test.
+- macOS: Replace is Cmd+H (`Modifiers::COMMAND, Key::H`), but Cmd+H is
+  "Hide mdpad" in the macOS app menu, so the menu probably takes the key
+  first (found in the docs check, 2026-12-02; not tested on the Mac).
+  Test it. If Cmd+H hides mdpad, use Cmd+Option+F for Replace on macOS,
+  as other Mac editors do, and change the shortcut text in the menu.
 
 ## Later: mdpad with more than one window
 

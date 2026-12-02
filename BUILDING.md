@@ -232,8 +232,10 @@ cargo build --profile release-gui -p mdpad --no-default-features --features wgpu
 
 On Linux, run mdpad in a desktop session with X11 or Wayland and working
 OpenGL (ES) 3 drivers. File dialogs use the XDG desktop
-portal (`xdg-desktop-portal`), which desktop environments install by
-default.
+portal (`xdg-desktop-portal`) with a back end such as
+`xdg-desktop-portal-gtk`, or `zenity` when there is no portal back end.
+Desktop environments install one of them. WSL has neither: install
+`zenity` there.
 
 The icon comes from `packaging/make_icon.ps1` (Windows PowerShell), which
 writes `assets/mdpad.png` and `crates/mdpad/assets/mdpad.ico` /
@@ -297,5 +299,5 @@ want a clean slate:
 
 ```sh
 cargo test --workspace                                   # all crates, with mdpad's UI tests
-cargo clippy --workspace --all-targets -- -D warnings    # lint gate used by CI
+cargo clippy --workspace --all-targets -- -D warnings    # lint gate before each release
 ```
