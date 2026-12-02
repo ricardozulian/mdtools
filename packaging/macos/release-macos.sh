@@ -89,8 +89,14 @@ for t in $TARGETS; do
     step "cargo build mdperfect ($t)" cargo build --locked --release -p mdperfect --target "$t"
 done
 
-STAGE="$DIST/stage-macos"
-rm -rf "$STAGE"
+# The stage is in a local folder, not on the network share: on the share
+# all files have the mode rwx------, and the .pkg then installs an app
+# that only root can read ("damaged or incomplete"). umask and chmod give
+# the normal modes (755 programs and folders, 644 other files).
+umask 022
+rm -rf "$DIST/stage-macos"
+STAGEBASE="$(mktemp -d "${TMPDIR:-/tmp}/mdtools-stage.XXXXXX")"
+STAGE="$STAGEBASE/stage-macos"
 mkdir -p "$STAGE"
 step "lipo mdpad" lipo -create -output "$STAGE/mdpad" \
     "$CARGO_TARGET_DIR/aarch64-apple-darwin/release-gui/mdpad" \
@@ -120,6 +126,7 @@ for s in 16 32 64 128; do
 done
 step "app icon" iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/mdpad.icns"
 cp "$STAGE/LICENSE.txt" "$STAGE/THIRD-PARTY-LICENSES.txt" "$APP/Contents/Resources/"
+step "file modes" chmod -R u+rwX,go+rX,go-w "$STAGE"
 # ad-hoc signature (Apple silicon needs one); no Developer ID yet
 step "sign mdpad.app (ad-hoc)" codesign --force --deep -s - "$APP"
 
@@ -154,6 +161,7 @@ PKGTMP="$(mktemp -d "${TMPDIR:-/tmp}/mdtools-pkg.XXXXXX")"
 # mdpad: the app bundle, not relocatable (always to /Applications)
 mkdir -p "$PKGTMP/padroot"
 step "copy mdpad.app" ditto "$APP" "$PKGTMP/padroot/mdpad.app"
+chmod -R u+rwX,go+rX,go-w "$PKGTMP/padroot"
 step "mdpad component plist" pkgbuild --analyze --root "$PKGTMP/padroot" "$PKGTMP/mdpad.plist"
 step "mdpad not relocatable" plutil -replace 0.BundleIsRelocatable -bool NO "$PKGTMP/mdpad.plist"
 step "mdpad component" pkgbuild --root "$PKGTMP/padroot" --component-plist "$PKGTMP/mdpad.plist" \
@@ -164,6 +172,7 @@ step "mdpad component" pkgbuild --root "$PKGTMP/padroot" --component-plist "$PKG
 mkdir -p "$PKGTMP/perfectroot/usr/local/bin" "$PKGTMP/perfectroot/usr/local/share/doc/mdperfect"
 cp "$STAGE/mdperfect" "$PKGTMP/perfectroot/usr/local/bin/"
 cp "$STAGE/LICENSE.txt" "$STAGE/THIRD-PARTY-LICENSES.txt" "$PKGTMP/perfectroot/usr/local/share/doc/mdperfect/"
+chmod -R u+rwX,go+rX,go-w "$PKGTMP/perfectroot"
 step "mdperfect component" pkgbuild --root "$PKGTMP/perfectroot" \
     --identifier ai.idadox.mdperfect --version "$VERSION" --install-location / \
     "$PKGTMP/mdperfect.pkg"
@@ -207,8 +216,23 @@ cat > "$PKGTMP/distribution.xml" <<EOF
 EOF
 step "mdtools .pkg" productbuild --distribution "$PKGTMP/distribution.xml" \
     --package-path "$PKGTMP" "$PKGTMP/mdtools.pkg"
+
+# every file in the package: owner root, readable by all users
+check_modes() {
+    pkgutil --expand "$1" "$PKGTMP/expanded" || return 1
+    local bad
+    bad="$(for bom in "$PKGTMP"/expanded/*.pkg/Bom; do lsbom -p fMU "$bom"; done |
+        awk -F'\t' 'substr($2, 8, 1) != "r" || $3 != "root"')"
+    if [ -n "$bad" ]; then
+        echo "These files are not owned by root, or other users cannot read them:"
+        echo "$bad"
+        return 1
+    fi
+    for bom in "$PKGTMP"/expanded/*.pkg/Bom; do lsbom -p fMU "$bom"; done | grep -E 'MacOS/mdpad|bin/mdperfect|uninstall.sh'
+}
+step "check the package file modes" check_modes "$PKGTMP/mdtools.pkg"
 step "copy the .pkg" cp "$PKGTMP/mdtools.pkg" "$PKG"
-rm -rf "$PKGTMP"
+rm -rf "$PKGTMP" "$STAGEBASE"
 
 # ------------------------------------------------------------------ summary
 echo
