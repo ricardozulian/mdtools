@@ -47,6 +47,12 @@ The scripts are in `packaging/` (see BUILDING.md, "Release builds").
 
 Open:
 
+- The company name. Today it is "Ricardo Amaral" in two places:
+  `CompanyName` in `crates/mdpad/build.rs` and `AppPublisher` in
+  `packaging/windows/mdtools.iss`. Change both to the company name
+  (possibly idadox.ai) when the company exists. Keep a `CompanyName`:
+  without one, Explorer leaves mdpad out of the short "Open with"
+  submenu.
 - `.github/workflows/release*.yml` are from before the shared version
   (tags `mdpad-v*`). Update them when the project goes to GitHub.
 
