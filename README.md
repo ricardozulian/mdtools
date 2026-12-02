@@ -209,7 +209,8 @@ copies something or when you log out. It writes no files.
 ## Install
 
 Download the installer, the packages or the portable version from
-[idadox.ai](https://idadox.ai) — there is nothing else to install. Or
+[idadox.ai](https://idadox.ai) — there is nothing else to install. The
+steps for each system are in [docs/INSTALL.md](docs/INSTALL.md). Or
 build from source:
 
 ```sh
