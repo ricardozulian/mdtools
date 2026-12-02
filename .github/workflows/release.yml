@@ -1,8 +1,9 @@
 name: Release
 
+# Not run on tag push: release downloads are built, signed and published on
+# idadox.ai (see ROADMAP.md), and this job builds only mdperfect. Run by hand.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
