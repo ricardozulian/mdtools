@@ -10,6 +10,10 @@ fn main() {
     res.set_icon("assets/mdpad.ico")
         .set("ProductName", "mdpad")
         .set("FileDescription", "mdpad Markdown editor")
+        // Explorer leaves a program without a CompanyName out of the short
+        // "Open with" submenu (it shows only in "Choose another app").
+        // Same name as AppPublisher in packaging/windows/mdtools.iss.
+        .set("CompanyName", "Ricardo Amaral")
         .set("LegalCopyright", "MIT License");
     if let Err(e) = res.compile() {
         // a missing resource compiler must not break the build
