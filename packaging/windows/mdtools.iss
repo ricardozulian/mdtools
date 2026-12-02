@@ -81,6 +81,13 @@ Root: HKA; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; Va
 Root: HKA; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: string; ValueName: "mdtools.markdown"; ValueData: ""; Flags: uninsdeletevalue; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""; Flags: uninsdeletekey; Tasks: openwith
 Root: HKA; Subkey: "Software\Classes\Applications\mdpad.exe\SupportedTypes"; ValueType: string; ValueName: ".markdown"; ValueData: ""; Tasks: openwith
+; Mark mdpad as already seen for .md and .markdown. Windows shows a new
+; "Open with" app only in "Choose another app" (marked New) and puts it in
+; the short Open with list after the user accepts it there. With these
+; values, mdpad is in the short list at once. The default app does not
+; change: only the user can set it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts"; ValueType: dword; ValueName: "mdtools.markdown_.md"; ValueData: 0; Flags: uninsdeletevalue; Tasks: openwith
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts"; ValueType: dword; ValueName: "mdtools.markdown_.markdown"; ValueData: 0; Flags: uninsdeletevalue; Tasks: openwith
 
 [Run]
 Filename: "{app}\mdpad.exe"; Description: "Start mdpad"; Flags: nowait postinstall skipifsilent; Components: mdpad
