@@ -58,13 +58,19 @@ fn main() -> eframe::Result {
             .map(|d| d.join("app.ron")),
         ..Default::default()
     };
+    // files from Finder: the handler must be in place before the launch
+    #[cfg(target_os = "macos")]
+    macos::receive_opened_files();
     eframe::run_native(
         "mdpad",
         options,
         Box::new(move |cc| {
             // winit made the app menu before this call
             #[cfg(target_os = "macos")]
-            macos::quit_asks_first();
+            {
+                macos::quit_asks_first();
+                macos::set_context(&cc.egui_ctx);
+            }
             Ok(Box::new(app::MdPad::new(cc, path)))
         }),
     )

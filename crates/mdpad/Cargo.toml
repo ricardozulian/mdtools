@@ -37,9 +37,11 @@ arboard = { workspace = true, features = ["wayland-data-control"] }
 egui = { version = "=0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# the app menu's Quit goes through the save question (src/macos.rs)
+# the app menu's Quit goes through the save question, and files from
+# Finder open (src/macos.rs)
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSMenu", "NSMenuItem"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSURL"] }
 
 [build-dependencies]
 winresource = "0.1.34"

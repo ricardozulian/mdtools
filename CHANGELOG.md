@@ -29,6 +29,10 @@ continues from its own 0.1.1.
 - OpenGL renderer by default (about 9 MB binary). A wgpu build is
   available for machines without OpenGL.
 - Light and dark themes, zoom, recent files, drag and drop.
+- Open with: on Windows, the installer adds mdpad to "Open with" for
+  `.md` files. On macOS, mdpad shows in Finder's Open With and opens
+  files from a double-click or a drop on its Dock icon. mdpad does not
+  make itself the default app.
 
 ### mdperfect (from 0.1.1)
 

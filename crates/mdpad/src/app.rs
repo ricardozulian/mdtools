@@ -819,6 +819,14 @@ impl eframe::App for MdPad {
             self.guard(Pending::Open(Some(path)));
         }
 
+        // files from Finder: Open With, a double-click, the Dock icon
+        #[cfg(target_os = "macos")]
+        if self.prompt.is_none()
+            && let Some(path) = crate::macos::take_opened()
+        {
+            self.guard(Pending::Open(Some(path)));
+        }
+
         // global shortcuts (taken before the editor sees the keys)
         if self.prompt.is_none() && !self.about && !self.table.open && self.orphans.is_empty() {
             // a focused text field (the Find box) keeps its own edit keys
